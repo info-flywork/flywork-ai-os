@@ -15,6 +15,7 @@ import {
   istanbulClock,
   managerMayEditClosedDay,
   mealDayWindow,
+  mealExtraNames,
   minutesOfDay,
   catererWhatsappLink,
   orderWindow,
@@ -136,18 +137,41 @@ function priceLabel(value) {
   return `${whole},${fraction.padEnd(2, "0").slice(0, 2)} TL`;
 }
 
-function chosenNames(order
-
-
-
-
-
-) {
+function chosenNames(order) {
   if (order.absent) {
     return "Ofiste değil";
   }
-  return [order.item?.name, order.soupItem?.name, order.sideItem?.name, order.dessertItem?.name].filter(Boolean).join(" · ");
+  return [order.item?.name, order.soupItem?.name, order.sideItem?.name, ...mealExtraNames(order)].filter(Boolean).join(" · ");
 }
+
+async function replaceOrderExtras(db, orderId, extraItemIds) {
+  await db.mealOrderExtra.deleteMany({ where: { orderId } });
+  if (extraItemIds.length === 0) {
+    return;
+  }
+  await db.mealOrderExtra.createMany({
+    data: extraItemIds.map((itemId, sortOrder) => ({ orderId, itemId, sortOrder })),
+  });
+}
+
+async function replaceGuestOrderExtras(db, guestOrderId, extraItemIds) {
+  await db.mealGuestOrderExtra.deleteMany({ where: { guestOrderId } });
+  if (extraItemIds.length === 0) {
+    return;
+  }
+  await db.mealGuestOrderExtra.createMany({
+    data: extraItemIds.map((itemId, sortOrder) => ({ guestOrderId, itemId, sortOrder })),
+  });
+}
+
+const extraItemInclude = {
+  select: {
+    itemId: true,
+    sortOrder: true,
+    item: { select: { id: true, name: true, available: true } },
+  },
+  orderBy: { sortOrder: "asc" },
+};
 
 export async function getMealSchedule(actor) {
   assertCan(actor, "mealMenu:read");
@@ -306,7 +330,7 @@ export async function saveOwnMealOrder(
     const settings = await ensureSettings(db);
     const menu = await db.mealMenu.findUnique({
       where: { id: data.menuId },
-      include: { items: true },
+      include: { items: { include: { dish: { include: { category: { select: { name: true } } } } } } },
     });
     if (!menu || !menu.published) {
       throw new AppError("Yayındaki menü bulunamadı.", "NOT_FOUND", 404);
@@ -339,14 +363,16 @@ export async function saveOwnMealOrder(
         data: payload,
         select: orderSelect,
       });
-      return { ...order, changed: true };
+      await replaceOrderExtras(db, order.id, selection.extraItemIds);
+      return { ...order, extraItemIds: selection.extraItemIds, changed: true };
     }
 
     const order = await db.mealOrder.create({
       data: { userId: actor.id, menuId: menu.id, ...payload },
       select: orderSelect,
     });
-    return { ...order, changed: false };
+    await replaceOrderExtras(db, order.id, selection.extraItemIds);
+    return { ...order, extraItemIds: selection.extraItemIds, changed: false };
   });
 }
 
@@ -431,6 +457,7 @@ export async function listOwnMealOrders(actor) {
         soupItem: { select: { name: true } },
         sideItem: { select: { name: true } },
         dessertItem: { select: { name: true } },
+        extras: extraItemInclude,
         menu: { select: { date: true } },
       },
     }),
@@ -521,6 +548,8 @@ function groupMealOrders(rows) {
     soupItemId: row.soupItemId,
     sideItemId: row.sideItemId,
     dessertItemId: row.dessertItemId,
+    extraItemIds: [],
+    extras: [],
     item: row.itemName ? { name: row.itemName } : null,
     soupItem: row.soupName ? { name: row.soupName } : null,
     sideItem: row.sideName ? { name: row.sideName } : null,
@@ -660,6 +689,34 @@ export async function getEmployeeMealView(actor, now = new Date()) {
     ]);
     const menus = groupMealMenus(menuRows).filter((menu) => dates.includes(toIsoDate(menu.date)));
     const allOrders = groupMealOrders(orderRows);
+    const orderIds = allOrders.map((order) => order.id);
+    const extraRows = orderIds.length > 0
+      ? await db.mealOrderExtra.findMany({
+          where: { orderId: { in: orderIds } },
+          select: {
+            orderId: true,
+            itemId: true,
+            sortOrder: true,
+            item: { select: { id: true, name: true, available: true } },
+          },
+          orderBy: { sortOrder: "asc" },
+        })
+      : [];
+    const extrasByOrder = new Map();
+    for (const row of extraRows) {
+      const list = extrasByOrder.get(row.orderId) ?? [];
+      list.push(row);
+      extrasByOrder.set(row.orderId, list);
+    }
+    for (const order of allOrders) {
+      const extras = extrasByOrder.get(order.id) ?? [];
+      order.extras = extras;
+      order.extraItemIds = extras.length > 0
+        ? extras.map((row) => row.itemId)
+        : order.dessertItemId
+          ? [order.dessertItemId]
+          : [];
+    }
     const history = allOrders.slice(0, 30);
     const menuIds = new Set(menus.map((menu) => menu.id));
     const orders = allOrders.filter((order) => menuIds.has(order.menuId));
@@ -684,6 +741,7 @@ export async function getEmployeeMealView(actor, now = new Date()) {
               soupItemId: order.soupItemId,
               sideItemId: order.sideItemId,
               dessertItemId: order.dessertItemId,
+              extraItemIds: order.extraItemIds,
               absent: order.absent,
               note: order.note === LEAVE_ABSENCE_NOTE ? "" : order.note,
               status: order.status,
@@ -712,7 +770,7 @@ export async function getEmployeeMealView(actor, now = new Date()) {
             itemId: todayOrder.itemId,
             itemName: todayOrder.absent
               ? "Ofiste değil"
-              : [todayOrder.itemId, todayOrder.soupItemId, todayOrder.sideItemId, todayOrder.dessertItemId]
+              : [todayOrder.itemId, todayOrder.soupItemId, todayOrder.sideItemId, ...(todayOrder.extraItemIds ?? [])]
                   .map((id) => todayMenu?.items.find((item) => item.id === id)?.name)
                   .filter(Boolean)
                   .join(" · "),
@@ -722,6 +780,7 @@ export async function getEmployeeMealView(actor, now = new Date()) {
             soupItemId: todayOrder.soupItemId,
             sideItemId: todayOrder.sideItemId,
             dessertItemId: todayOrder.dessertItemId,
+            extraItemIds: todayOrder.extraItemIds ?? [],
           }
         : null,
       history: history.map((order) => ({
@@ -768,6 +827,7 @@ export async function getAdminMealView(
           soupItem: { select: { id: true, name: true } },
           sideItem: { select: { id: true, name: true } },
           dessertItem: { select: { id: true, name: true } },
+          extras: extraItemInclude,
         },
       }),
       db.mealOrder.findMany({
@@ -783,6 +843,7 @@ export async function getAdminMealView(
           soupItem: { select: { id: true, name: true, available: true } },
           sideItem: { select: { id: true, name: true, available: true } },
           dessertItem: { select: { id: true, name: true, available: true } },
+          extras: extraItemInclude,
         },
       }),
       db.mealOrder.findMany({
@@ -797,6 +858,7 @@ export async function getAdminMealView(
           soupItem: { select: { name: true } },
           sideItem: { select: { name: true } },
           dessertItem: { select: { name: true } },
+          extras: extraItemInclude,
           user: { select: { name: true } },
           menu: { select: { date: true } },
         },
@@ -816,7 +878,7 @@ export async function getAdminMealView(
     for (const order of reportOrders) {
       const label = chosenNames(order);
       if (!order.absent) {
-        for (const name of [order.item?.name, order.soupItem?.name, order.sideItem?.name, order.dessertItem?.name]) {
+        for (const name of [order.item?.name, order.soupItem?.name, order.sideItem?.name, ...mealExtraNames(order)]) {
           if (name) {
             byItem.set(name, (byItem.get(name) ?? 0) + 1);
           }
@@ -834,14 +896,19 @@ export async function getAdminMealView(
       soupItem: offered(order.soupItem),
       sideItem: offered(order.sideItem),
       dessertItem: offered(order.dessertItem),
+      extras: (order.extras ?? []).map((row) => ({
+        ...row,
+        item: offered(row.item) ?? row.item,
+      })),
     }));
     const totals = mealOrderTotals(countable);
     const invalidSelections = dayOrders.flatMap((order) => {
       if (order.status === "CANCELLED" || order.absent) {
         return [];
       }
-      return [order.item, order.soupItem, order.sideItem, order.dessertItem]
-        .filter((item) => item !== null && item.available === false)
+      const extraItems = (order.extras ?? []).map((row) => row.item);
+      return [order.item, order.soupItem, order.sideItem, order.dessertItem, ...extraItems]
+        .filter((item) => item !== null && item !== undefined && item.available === false)
         .map((item) => ({
           orderId: order.id,
           employeeName: order.user.name,
@@ -872,40 +939,54 @@ export async function getAdminMealView(
             orderCount: menu.orders.length,
           }
         : null,
-      orders: dayOrders.map((order) => ({
-        id: order.id,
-        userId: order.user.id,
-        status: order.status,
-        absent: order.absent,
-        note: order.note,
-        employeeName: order.user.name,
-        itemId: order.item?.id ?? null,
-        soupItemId: order.soupItem?.id ?? null,
-        sideItemId: order.sideItem?.id ?? null,
-        dessertItemId: order.dessertItem?.id ?? null,
-        itemName: chosenNames(order),
-        mainName: order.item?.name ?? null,
-        soupName: order.soupItem?.name ?? null,
-        sideName: order.sideItem?.name ?? null,
-        dessertName: order.dessertItem?.name ?? null,
-        kind: "employee" ,
-        invalidItems: [order.item, order.soupItem, order.sideItem, order.dessertItem]
-          .filter((item) => item !== null && item.available === false)
-          .map((item) => item.name),
-      })),
-      guests: guestOrders.map((order) => ({
-        id: order.id,
-        guestName: order.guestName,
-        note: order.note,
-        itemId: order.item?.id ?? null,
-        soupItemId: order.soupItem?.id ?? null,
-        sideItemId: order.sideItem?.id ?? null,
-        dessertItemId: order.dessertItem?.id ?? null,
-        mainName: order.item?.name ?? null,
-        soupName: order.soupItem?.name ?? null,
-        sideName: order.sideItem?.name ?? null,
-        dessertName: order.dessertItem?.name ?? null,
-      })),
+      orders: dayOrders.map((order) => {
+        const extraItemIds = (order.extras ?? []).map((row) => row.itemId);
+        const legacyExtra = order.dessertItem?.id && extraItemIds.length === 0 ? [order.dessertItem.id] : [];
+        const ids = extraItemIds.length > 0 ? extraItemIds : legacyExtra;
+        return {
+          id: order.id,
+          userId: order.user.id,
+          status: order.status,
+          absent: order.absent,
+          note: order.note,
+          employeeName: order.user.name,
+          itemId: order.item?.id ?? null,
+          soupItemId: order.soupItem?.id ?? null,
+          sideItemId: order.sideItem?.id ?? null,
+          dessertItemId: order.dessertItem?.id ?? null,
+          extraItemIds: ids,
+          itemName: chosenNames(order),
+          mainName: order.item?.name ?? null,
+          soupName: order.soupItem?.name ?? null,
+          sideName: order.sideItem?.name ?? null,
+          dessertName: order.dessertItem?.name ?? null,
+          extraNames: mealExtraNames(order),
+          kind: "employee" ,
+          invalidItems: [order.item, order.soupItem, order.sideItem, order.dessertItem, ...(order.extras ?? []).map((row) => row.item)]
+            .filter((item) => item !== null && item !== undefined && item.available === false)
+            .map((item) => item.name),
+        };
+      }),
+      guests: guestOrders.map((order) => {
+        const extraItemIds = (order.extras ?? []).map((row) => row.itemId);
+        const legacyExtra = order.dessertItem?.id && extraItemIds.length === 0 ? [order.dessertItem.id] : [];
+        const ids = extraItemIds.length > 0 ? extraItemIds : legacyExtra;
+        return {
+          id: order.id,
+          guestName: order.guestName,
+          note: order.note,
+          itemId: order.item?.id ?? null,
+          soupItemId: order.soupItem?.id ?? null,
+          sideItemId: order.sideItem?.id ?? null,
+          dessertItemId: order.dessertItem?.id ?? null,
+          extraItemIds: ids,
+          mainName: order.item?.name ?? null,
+          soupName: order.soupItem?.name ?? null,
+          sideName: order.sideItem?.name ?? null,
+          dessertName: order.dessertItem?.name ?? null,
+          extraNames: mealExtraNames(order),
+        };
+      }),
       people,
       ...(menu?.published
         ? pendingDiners(
@@ -1144,6 +1225,7 @@ export async function publishCatalogMenu(actor, input, now = new Date()) {
             soupItemId: true,
             sideItemId: true,
             dessertItemId: true,
+            extras: { select: { itemId: true } },
             user: { select: { name: true } },
           },
         },
@@ -1155,6 +1237,7 @@ export async function publishCatalogMenu(actor, input, now = new Date()) {
             soupItemId: true,
             sideItemId: true,
             dessertItemId: true,
+            extras: { select: { itemId: true } },
           },
         },
       },
@@ -1191,6 +1274,7 @@ export async function publishCatalogMenu(actor, input, now = new Date()) {
             { slotLabel: "Çorba", itemId: order.soupItemId },
             { slotLabel: "Pilav / garnitür", itemId: order.sideItemId },
             { slotLabel: "Tatlı", itemId: order.dessertItemId },
+            ...(order.extras ?? []).map((row) => ({ slotLabel: "Ekstra", itemId: row.itemId })),
           ],
         })),
         ...existing.guestOrders.map((order) => ({
@@ -1202,6 +1286,7 @@ export async function publishCatalogMenu(actor, input, now = new Date()) {
             { slotLabel: "Çorba", itemId: order.soupItemId },
             { slotLabel: "Pilav / garnitür", itemId: order.sideItemId },
             { slotLabel: "Tatlı", itemId: order.dessertItemId },
+            ...(order.extras ?? []).map((row) => ({ slotLabel: "Ekstra", itemId: row.itemId })),
           ],
         })),
       ],
@@ -1278,7 +1363,7 @@ async function requireOpenMenu(db, menuId, now, manager = false) {
   const settings = await ensureSettings(db);
   const menu = await db.mealMenu.findUnique({
     where: { id: menuId },
-    include: { items: true },
+    include: { items: { include: { dish: { include: { category: { select: { name: true } } } } } } },
   });
   if (!menu || !menu.published) {
     throw new AppError("Yayındaki menü bulunamadı.", "NOT_FOUND", 404);
@@ -1319,11 +1404,21 @@ export async function saveManagedMealOrder(actor, input, now = new Date()) {
     };
     const existing = await db.mealOrder.findUnique({
       where: { userId_menuId: { userId: subject.id, menuId: menu.id } },
-      select: { id: true, absent: true, note: true, itemId: true, soupItemId: true, sideItemId: true, dessertItemId: true },
+      select: {
+        id: true,
+        absent: true,
+        note: true,
+        itemId: true,
+        soupItemId: true,
+        sideItemId: true,
+        dessertItemId: true,
+        extras: { select: { itemId: true, sortOrder: true }, orderBy: { sortOrder: "asc" } },
+      },
     });
     const order = existing
       ? await db.mealOrder.update({ where: { id: existing.id }, data: payload, select: { id: true } })
       : await db.mealOrder.create({ data: { userId: subject.id, menuId: menu.id, ...payload }, select: { id: true } });
+    await replaceOrderExtras(db, order.id, selection.extraItemIds);
     await db.mealOrderAudit.create({
       data: {
         actorId: actor.id,
@@ -1331,7 +1426,7 @@ export async function saveManagedMealOrder(actor, input, now = new Date()) {
         orderId: order.id,
         subjectUserId: subject.id,
         subjectName: subject.name,
-        changes: { before: existing, after: payload } ,
+        changes: { before: existing, after: { ...payload, extraItemIds: selection.extraItemIds } } ,
       },
     });
     return { id: order.id, changed: Boolean(existing) };
@@ -1357,7 +1452,10 @@ export async function saveGuestMealOrder(actor, input, now = new Date()) {
       note: selection.note,
     };
     const existing = data.guestOrderId
-      ? await db.mealGuestOrder.findFirst({ where: { id: data.guestOrderId, menuId: menu.id } })
+      ? await db.mealGuestOrder.findFirst({
+          where: { id: data.guestOrderId, menuId: menu.id },
+          include: { extras: { select: { itemId: true, sortOrder: true }, orderBy: { sortOrder: "asc" } } },
+        })
       : null;
     if (data.guestOrderId && !existing) {
       throw new AppError("Misafir siparişi bulunamadı.", "NOT_FOUND", 404);
@@ -1365,13 +1463,14 @@ export async function saveGuestMealOrder(actor, input, now = new Date()) {
     const order = existing
       ? await db.mealGuestOrder.update({ where: { id: existing.id }, data: payload, select: { id: true } })
       : await db.mealGuestOrder.create({ data: { menuId: menu.id, createdById: actor.id, ...payload }, select: { id: true } });
+    await replaceGuestOrderExtras(db, order.id, selection.extraItemIds);
     await db.mealOrderAudit.create({
       data: {
         actorId: actor.id,
         action: existing ? "UPDATE_GUEST" : "CREATE_GUEST",
         guestOrderId: order.id,
         subjectName: data.guestName,
-        changes: { before: existing, after: payload } ,
+        changes: { before: existing, after: { ...payload, extraItemIds: selection.extraItemIds } } ,
       },
     });
     return { id: order.id, changed: Boolean(existing) };

@@ -252,7 +252,7 @@ describe("yemek sipariş penceresi", () => {
     expect(resolveMealSelection(items, { mainItemId: "kofte", sideItemId: "pilav" }).ok).toBe(false);
   });
 
-  it("etli sebzelide çorba ve salata ya da cacık, mercimekte çorba ya da salata seçilir", () => {
+  it("etli sebzelide çorba ya da salata ya da cacık, mercimekte çorba ya da salata seçilir", () => {
     const menu = parseAdileRows([
       { cells: ["EZOGELİN ÇORBASI"] },
       { cells: ["ETLİ SEBZELİ YEMEKLER", "400 TL"] },
@@ -263,10 +263,10 @@ describe("yemek sipariş penceresi", () => {
     const dolma = menu.dishes.find((dish) => dish.name.includes("BİBER"));
     const mercimek = menu.dishes.find((dish) => dish.name.includes("MERCİMEK") && dish.slot === "MAIN");
     const oturtma = menu.dishes.find((dish) => dish.name.includes("OTURTMA"));
-    expect(dolma?.choiceKey).toBe("etli-sebzeli-yemekler");
+    expect(dolma?.choiceKey).toMatch(/:salad$/);
     expect(mercimek?.choiceKey).toMatch(/:salad$/);
     expect(oturtma?.choiceKey).toBe(mercimek?.choiceKey);
-    const dolmaKey = dolma?.choiceKey ?? "";
+    const dolmaKey = dolma?.choiceKey?.replace(/:salad$/, "") ?? "";
     const mercimekKey = mercimek?.choiceKey?.replace(/:salad$/, "") ?? "";
     const items = [
       { id: "dolma", slot: "MAIN" , choiceKey: dolma?.choiceKey },
@@ -275,10 +275,12 @@ describe("yemek sipariş penceresi", () => {
       { id: "salata", slot: "SIDE" , choiceKey: `${dolmaKey}|${mercimekKey}` },
       { id: "cacik", slot: "SIDE" , choiceKey: dolmaKey },
     ];
-    expect(resolveMealSelection(items, { mainItemId: "dolma", soupItemId: "ezogelin", sideItemId: "salata" }).ok).toBe(true);
-    expect(resolveMealSelection(items, { mainItemId: "dolma", soupItemId: "ezogelin", sideItemId: "cacik" }).ok).toBe(true);
-    expect(resolveMealSelection(items, { mainItemId: "dolma", soupItemId: "ezogelin" }).ok).toBe(false);
-    expect(resolveMealSelection(items, { mainItemId: "dolma", sideItemId: "salata" }).ok).toBe(false);
+    expect(resolveMealSelection(items, { mainItemId: "dolma", soupItemId: "ezogelin" }).ok).toBe(true);
+    expect(resolveMealSelection(items, { mainItemId: "dolma", sideItemId: "salata" }).ok).toBe(true);
+    expect(resolveMealSelection(items, { mainItemId: "dolma", sideItemId: "cacik" }).ok).toBe(true);
+    expect(resolveMealSelection(items, { mainItemId: "dolma", soupItemId: "ezogelin", sideItemId: "salata" }).ok).toBe(false);
+    expect(resolveMealSelection(items, { mainItemId: "dolma", soupItemId: "ezogelin", sideItemId: "cacik" }).ok).toBe(false);
+    expect(resolveMealSelection(items, { mainItemId: "dolma" }).ok).toBe(false);
     expect(resolveMealSelection(items, { mainItemId: "mercimek", soupItemId: "ezogelin" }).ok).toBe(true);
     expect(resolveMealSelection(items, { mainItemId: "mercimek", sideItemId: "salata" }).ok).toBe(true);
     expect(resolveMealSelection(items, { mainItemId: "mercimek", soupItemId: "ezogelin", sideItemId: "salata" }).ok).toBe(false);
@@ -389,6 +391,70 @@ describe("yemek sipariş penceresi", () => {
         dessertItemId: "ana",
       }).ok,
     ).toBe(false);
+    const withExtras = [
+      { id: "tavuk", slot: "MAIN", choiceKey: "tavuklu", categoryName: "Tavuklu Yemekler" },
+      { id: "ezogelin", slot: "SOUP", choiceKey: "tavuklu", categoryName: "Çorbalar" },
+      { id: "bulgur", slot: "MAIN", choiceKey: "bulgur-pilavi", categoryName: "Pilavlar" },
+      { id: "cacik", slot: "MAIN", choiceKey: "cacik", categoryName: "Yan Ürünler" },
+      { id: "sutlac2", slot: "DESSERT", categoryName: "Tatlılar" },
+    ];
+    expect(
+      resolveMealSelection(withExtras, {
+        mainItemId: "tavuk",
+        soupItemId: "ezogelin",
+        dessertItemId: "bulgur",
+      }),
+    ).toMatchObject({ ok: true, dessertItemId: "bulgur" });
+    expect(
+      resolveMealSelection(withExtras, {
+        mainItemId: "tavuk",
+        soupItemId: "ezogelin",
+        dessertItemId: "cacik",
+      }),
+    ).toMatchObject({ ok: true, dessertItemId: "cacik" });
+    expect(
+      resolveMealSelection(withExtras, {
+        mainItemId: "tavuk",
+        soupItemId: "ezogelin",
+        dessertItemId: "sutlac2",
+      }),
+    ).toMatchObject({ ok: true, dessertItemId: "sutlac2" });
+    expect(
+      resolveMealSelection(withExtras, {
+        mainItemId: "tavuk",
+        soupItemId: "ezogelin",
+        extraItemIds: ["cacik", "bulgur", "sutlac2"],
+      }),
+    ).toMatchObject({
+      ok: true,
+      dessertItemId: "cacik",
+      extraItemIds: ["cacik", "bulgur", "sutlac2"],
+    });
+    expect(
+      resolveMealSelection(withExtras, {
+        mainItemId: "tavuk",
+        soupItemId: "ezogelin",
+        extraItemIds: ["tavuk"],
+      }).ok,
+    ).toBe(false);
+    expect(
+      resolveMealSelection(withExtras, {
+        mainItemId: "tavuk",
+        soupItemId: "ezogelin",
+        extraItemIds: ["yok"],
+      }).ok,
+    ).toBe(false);
+    expect(
+      mealLine({
+        item: { name: "TAVUK" },
+        soupItem: { name: "EZOGELİN" },
+        extras: [
+          { item: { name: "CACIK" } },
+          { item: { name: "BULGUR PİLAVI" } },
+          { item: { name: "SÜTLAÇ" } },
+        ],
+      }),
+    ).toBe("TAVUK + EZOGELİN | Ekstra: CACIK, BULGUR PİLAVI, SÜTLAÇ");
     const removed = [{ id: "ana", slot: "MAIN" , available: false }, ...items.slice(1)];
     expect(resolveMealSelection(removed, { mainItemId: "ana", soupItemId: "corba", sideItemId: "pilav" })).toMatchObject({
       ok: false,

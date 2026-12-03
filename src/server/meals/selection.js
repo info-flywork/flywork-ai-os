@@ -1,31 +1,4 @@
- 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+export const FREE_EXTRA_CATEGORIES = ["Yan Ürünler", "Pilavlar", "Tatlılar"];
 
 export function mealGroup(choiceKey) {
   const raw = choiceKey?.split("|")[0]?.trim() ?? "";
@@ -42,9 +15,38 @@ export function sharesGroup(choiceKey, key) {
   return key.length > 0 && (choiceKey ?? "").split("|").includes(key);
 }
 
+export function itemCategoryName(item) {
+  return item?.categoryName ?? item?.dish?.category?.name ?? "";
+}
+
+export function isFreeExtraItem(item) {
+  if (!item) {
+    return false;
+  }
+  if (item.slot === "DESSERT") {
+    return true;
+  }
+  return item.slot === "MAIN" && FREE_EXTRA_CATEGORIES.includes(itemCategoryName(item));
+}
+
+export function isMealMainItem(item) {
+  return item?.slot === "MAIN" && !isFreeExtraItem(item);
+}
+
 function clean(value) {
   const text = value?.trim() ?? "";
   return text.length > 0 ? text : null;
+}
+
+export function collectExtraItemIds(input) {
+  const listed = Array.isArray(input?.extraItemIds)
+    ? input.extraItemIds
+    : typeof input?.extraItemIds === "string"
+      ? [input.extraItemIds]
+      : [];
+  const legacy = clean(input?.dessertItemId);
+  const ids = [...listed.map((id) => clean(String(id ?? ""))), legacy].filter(Boolean);
+  return [...new Set(ids)];
 }
 
 export function resolveMealSelection(items, input) {
@@ -53,14 +55,23 @@ export function resolveMealSelection(items, input) {
     return { ok: false, message: "Sipariş notu 300 karakteri aşamaz." };
   }
   if (input.absent) {
-    return { ok: true, absent: true, itemId: null, soupItemId: null, sideItemId: null, dessertItemId: null, note };
+    return {
+      ok: true,
+      absent: true,
+      itemId: null,
+      soupItemId: null,
+      sideItemId: null,
+      dessertItemId: null,
+      extraItemIds: [],
+      note,
+    };
   }
 
   const slotted = items.some((item) => item.slot);
   const mainId = clean(input.mainItemId) ?? clean(input.itemId);
   const soupId = clean(input.soupItemId);
   const sideId = clean(input.sideItemId);
-  const dessertId = clean(input.dessertItemId);
+  const extraItemIds = collectExtraItemIds(input);
 
   if (!slotted) {
     const legacy = items.find((item) => item.id === mainId);
@@ -70,10 +81,19 @@ export function resolveMealSelection(items, input) {
     if (legacy.available === false) {
       return { ok: false, message: "Seçtiğiniz yemek menüden çıkarıldı. Yeni seçim yapın." };
     }
-    if (soupId || sideId || dessertId) {
+    if (soupId || sideId || extraItemIds.length > 0) {
       return { ok: false, message: "Bu menüde çorba ve garnitür seçimi yok." };
     }
-    return { ok: true, absent: false, itemId: mainId, soupItemId: null, sideItemId: null, dessertItemId: null, note };
+    return {
+      ok: true,
+      absent: false,
+      itemId: mainId,
+      soupItemId: null,
+      sideItemId: null,
+      dessertItemId: null,
+      extraItemIds: [],
+      note,
+    };
   }
 
   const byId = new Map(items.map((item) => [item.id, item]));
@@ -96,22 +116,24 @@ export function resolveMealSelection(items, input) {
   const groupSides = groupKey ? items.filter((item) => item.slot === "SIDE" && item.available !== false && shares(item)) : [];
   const soup = soupId ? byId.get(soupId) : undefined;
   const side = sideId ? byId.get(sideId) : undefined;
-  const dessert = dessertId ? byId.get(dessertId) : undefined;
+  const extras = extraItemIds.map((id) => byId.get(id));
   if (groupKey && (group.mode === "or" || group.mode === "salad")) {
     const salad = group.mode === "salad";
+    const withCacik = salad && groupSides.some((item) => (item.name ?? "").toLocaleUpperCase("tr-TR") === "CACIK");
+    const sideChoice = withCacik ? "salata veya cacık" : "salata";
     const pickedSoup = Boolean(soup && soup.slot === "SOUP" && shares(soup));
     const pickedSide = Boolean(side && side.slot === "SIDE" && shares(side));
     if (soupId && !pickedSoup) {
       return { ok: false, message: "Bu yemekte listelenen çorbalardan biri seçilmelidir." };
     }
     if (sideId && !pickedSide) {
-      return { ok: false, message: salad ? "Bu yemekte yalnızca salata seçilebilir." : "Pilav olarak yalnızca pirinç veya bulgur seçilebilir." };
+      return { ok: false, message: salad ? `Bu yemekte yalnızca ${sideChoice} seçilebilir.` : "Pilav olarak yalnızca pirinç veya bulgur seçilebilir." };
     }
     if (pickedSoup && pickedSide) {
-      return { ok: false, message: salad ? "Çorba ve salata birlikte seçilemez. Birini seçin." : "Pilav ve çorba birlikte seçilemez. Birini seçin." };
+      return { ok: false, message: salad ? `Çorba ile ${sideChoice} birlikte seçilemez. Birini seçin.` : "Pilav ve çorba birlikte seçilemez. Birini seçin." };
     }
     if (!pickedSoup && !pickedSide) {
-      return { ok: false, message: salad ? "Bu yemekte çorba ya da salata seçilmelidir." : "Bu yemekte pilav ya da çorba seçilmelidir." };
+      return { ok: false, message: salad ? `Bu yemekte çorba ya da ${sideChoice} seçilmelidir.` : "Bu yemekte pilav ya da çorba seçilmelidir." };
     }
   } else if (groupKey) {
     if (groupSoups.length > 0 && (!soup || soup.slot !== "SOUP" || !shares(soup))) {
@@ -129,23 +151,38 @@ export function resolveMealSelection(items, input) {
   } else if (!soup || soup.slot !== "SOUP" || !side || side.slot !== "SIDE") {
     return { ok: false, message: "Seçimler menüdeki gruplarla eşleşmiyor." };
   }
-  const chosen = [mainId, soupId, sideId, dessertId].filter((id) => Boolean(id));
+
+  for (const [index, extra] of extras.entries()) {
+    if (!extra || !isFreeExtraItem(extra)) {
+      return { ok: false, message: "Ekstra seçimi menüdeki yan ürün, pilav veya tatlılarla eşleşmiyor." };
+    }
+    if (extra.available === false) {
+      return { ok: false, message: "Seçtiğiniz yemek menüden çıkarıldı. Yeni seçim yapın." };
+    }
+    if (extra.id === mainId || extra.id === soupId || extra.id === sideId) {
+      return { ok: false, message: "Aynı ürün birden fazla kez seçilemez." };
+    }
+    if (extras.findIndex((item) => item?.id === extra.id) !== index) {
+      return { ok: false, message: "Aynı ürün birden fazla kez seçilemez." };
+    }
+  }
+
+  const chosen = [mainId, soupId, sideId, ...extraItemIds].filter((id) => Boolean(id));
   if (new Set(chosen).size !== chosen.length) {
     return { ok: false, message: "Aynı ürün birden fazla kez seçilemez." };
   }
-  if ([soup, side, dessert].some((item) => item?.available === false)) {
+  if ([soup, side].some((item) => item?.available === false)) {
     return { ok: false, message: "Seçtiğiniz yemek menüden çıkarıldı. Yeni seçim yapın." };
   }
-  if (dessertId && (!dessert || dessert.slot !== "DESSERT")) {
-    return { ok: false, message: "Tatlı seçimi menüdeki tatlılarla eşleşmiyor." };
-  }
+
   return {
     ok: true,
     absent: false,
     itemId: mainId,
     soupItemId: soup?.slot === "SOUP" ? soupId ?? null : null,
     sideItemId: side?.slot === "SIDE" ? sideId ?? null : null,
-    dessertItemId: dessertId ?? null,
+    dessertItemId: extraItemIds[0] ?? null,
+    extraItemIds,
     note,
   };
 }

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Notice from "@/components/Notice";
-import { mealGroup, sharesGroup } from "@/server/meals/selection";
+import { isFreeExtraItem, mealGroup, sharesGroup } from "@/server/meals/selection";
 import {
   remindMealAction,
   saveGuestOrderAction,
@@ -47,24 +47,24 @@ const STATUS_LABELS = {
 function ChoiceFields({
   items,
   initial,
-}
-
-
-) {
+}) {
   const [mainId, setMainId] = useState(initial?.itemId ?? "");
   const [soupId, setSoupId] = useState(initial?.soupItemId ?? "");
   const [sideId, setSideId] = useState(initial?.sideItemId ?? "");
-  const [dessertId, setDessertId] = useState(initial?.dessertItemId ?? "");
+  const [extraIds, setExtraIds] = useState(() => {
+    if (Array.isArray(initial?.extraItemIds) && initial.extraItemIds.length > 0) {
+      return initial.extraItemIds;
+    }
+    return initial?.dessertItemId ? [initial.dessertItemId] : [];
+  });
   const grouped = items.some((item) => item.choiceKey);
   const main = items.find((item) => item.id === mainId);
   const group = mealGroup(main?.choiceKey);
   const exclusive = group.mode === "or" || group.mode === "salad";
   const matches = (item) => !grouped || sharesGroup(item.choiceKey, group.key);
   const sideOptions = items.filter((item) => item.slot === "SIDE" && item.available && matches(item));
-  const saladOrCacik = group.mode === "and" && sideOptions.length > 0 && sideOptions.every((item) => {
-    const name = item.name.toLocaleUpperCase("tr-TR");
-    return name === "SALATA" || name === "CACIK";
-  });
+  const saladOrCacik = group.mode === "salad" && sideOptions.some((item) => item.name.toLocaleUpperCase("tr-TR") === "CACIK");
+  const extraOptions = items.filter((item) => item.available && isFreeExtraItem(item));
 
   function chooseMain(id) {
     setMainId(id);
@@ -97,19 +97,35 @@ function ChoiceFields({
     }
   }
 
+  function toggleExtra(id) {
+    setExtraIds((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
+  }
+
   const groups = [
     ["mainItemId", "Ana yemek", "MAIN", true, mainId, chooseMain],
     ["soupItemId", "Çorba", "SOUP", false, soupId, chooseSoup],
     ["sideItemId", saladOrCacik ? "Salata veya cacık" : group.mode === "salad" ? "Salata" : group.mode === "or" ? "Pilav" : "Pilav / garnitür", "SIDE", false, sideId, chooseSide],
-    ["dessertItemId", "Tatlı", "DESSERT", false, dessertId, setDessertId],
-  ] ;
+  ];
   return (
     <>
-      {group.mode === "salad" ? <p className="text-sm text-slate-500 sm:col-span-2">Çorba ya da salata seçilir. İkisi birlikte seçilemez.</p> : null}
-      {saladOrCacik ? <p className="text-sm text-slate-500 sm:col-span-2">Çorba seçilir. Yanına salata ya da cacık seçilir.</p> : null}
+      {group.mode === "salad" ? (
+        <p className="text-sm text-slate-500 sm:col-span-2">
+          {saladOrCacik
+            ? "Çorba, salata ya da cacık seçilir. Üçünden yalnızca biri alınır."
+            : "Çorba ya da salata seçilir. İkisi birlikte seçilemez."}
+        </p>
+      ) : null}
       {group.mode === "or" ? <p className="text-sm text-slate-500 sm:col-span-2">Pilav ya da çorba seçilir. İkisi birlikte seçilemez.</p> : null}
       {groups.map(([name, label, slot, required, value, onChange]) => {
-        const options = items.filter((item) => item.slot === slot && item.available && (slot === "MAIN" || slot === "DESSERT" || matches(item)));
+        const options = items.filter((item) => {
+          if (!item.available) {
+            return false;
+          }
+          if (slot === "MAIN") {
+            return item.slot === "MAIN" && !isFreeExtraItem(item);
+          }
+          return item.slot === slot && matches(item);
+        });
         if (!required && options.length === 0) {
           return null;
         }
@@ -130,6 +146,25 @@ function ChoiceFields({
           </label>
         );
       })}
+      {extraOptions.length > 0 ? (
+        <fieldset className="sm:col-span-2">
+          <legend className="text-sm text-slate-700">Yan ürün / pilav / tatlı (sınırsız)</legend>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
+            {extraOptions.map((item) => (
+              <label key={item.id} className="flex items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  name="extraItemIds"
+                  value={item.id}
+                  checked={extraIds.includes(item.id)}
+                  onChange={() => toggleExtra(item.id)}
+                />
+                <span>{item.name}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ) : null}
     </>
   );
 }
@@ -158,7 +193,7 @@ function OrderLines({
       <p>Ana yemek: {row.mainName ?? "—"}</p>
       <p>Çorba: {row.soupName ?? "—"}</p>
       <p>Pilav / garnitür: {row.sideName ?? "—"}</p>
-      <p>Tatlı: {row.dessertName ?? "—"}</p>
+      <p>Ekstralar: {(row.extraNames?.length ? row.extraNames : row.dessertName ? [row.dessertName] : []).join(", ") || "—"}</p>
       <p>Not: {row.note || "—"}</p>
     </div>
   );

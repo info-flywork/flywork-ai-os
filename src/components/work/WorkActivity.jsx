@@ -284,12 +284,14 @@ export default function WorkActivity({ data }) {
           <Link
             href="/is-takibi"
             className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium text-slate-500 no-underline hover:text-slate-700"
+            scroll={false}
           >
             Kartlar
           </Link>
           <Link
             href="/is-takibi?sekme=calisma"
             className="inline-flex h-7 items-center rounded-md bg-white px-2.5 text-xs font-medium text-slate-800 no-underline shadow-sm"
+            scroll={false}
           >
             Çalışma
           </Link>

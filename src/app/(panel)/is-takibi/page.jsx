@@ -20,6 +20,10 @@ export default async function IsTakibiPage({ searchParams }) {
   const sekme = one(query.sekme) === "calisma" ? "calisma" : "kartlar";
   const filtre = WORK_FILTERS[one(query.filtre)] ? one(query.filtre) : "";
   const kart = one(query.kart);
+  const alan = one(query.alan);
+  const duzen = one(query.duzen) === "liste" ? "liste" : "";
+  const atanan = one(query.atanan);
+  const q = one(query.q);
   let data = null;
   let message = "İş takibi okunamadı.";
   try {
@@ -40,7 +44,7 @@ export default async function IsTakibiPage({ searchParams }) {
   delete board.timeLog;
   return (
     <WorkDesk active="kartlar">
-      <WorkBoard data={board} filtre={filtre} kart={kart} />
+      <WorkBoard data={board} filtre={filtre} kart={kart} alan={alan} duzen={duzen} atanan={atanan} q={q} />
     </WorkDesk>
   );
 }

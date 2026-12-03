@@ -169,13 +169,23 @@ function readCompanion(group, value, catalog) {
       group.allSoups = true;
       addSide(group, "Salata");
     }
+    if (text.includes("CACIK")) {
+      group.allSoups = true;
+      group.salad = true;
+      if (text.includes("SALATA")) {
+        addSide(group, "Salata");
+      }
+      addSide(group, "Cacık");
+    }
     if (text.includes("PİLAV VEYA ÇORBA") || text.includes("PILAV VEYA CORBA")) {
       group.allSoups = true;
       group.or = true;
       addSide(group, "BULGUR PİLAVI");
       addSide(group, "ŞEHRİYELİ PİRİNÇ PİLAVI");
     }
-  } else if (isSoupName(value, catalog)) {
+    return;
+  }
+  if (isSoupName(value, catalog)) {
     addSoup(group, value, extraAmount(value));
     return;
   }
@@ -272,7 +282,8 @@ export function parseAdileRows(rows) {
     }
 
     if (price && price > 0) {
-      const title = cleanName(texts.find((cell) => !isModePhrase(cell) && !isSoupName(cell, catalog)) ?? texts[0] ?? section);
+      const titled = texts.find((cell) => !isModePhrase(cell) && !isSoupName(cell, catalog));
+      const title = cleanName(titled ?? section);
       if (!excludedName(title)) {
         group = openGroup(title, price, "MAIN");
       }

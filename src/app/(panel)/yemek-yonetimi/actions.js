@@ -59,6 +59,7 @@ export async function saveOrderAction(
       soupItemId: text("soupItemId"),
       sideItemId: text("sideItemId"),
       dessertItemId: text("dessertItemId"),
+      extraItemIds: formData.getAll("extraItemIds").map(String).filter(Boolean),
       absent: formData.get("absent") === "on",
       note: text("note"),
     });
@@ -302,6 +303,7 @@ function mealFields(formData) {
     soupItemId: text("soupItemId"),
     sideItemId: text("sideItemId"),
     dessertItemId: text("dessertItemId"),
+    extraItemIds: formData.getAll("extraItemIds").map(String).filter(Boolean),
     absent: formData.get("absent") === "on",
     note: text("note"),
   };

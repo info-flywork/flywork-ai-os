@@ -7,7 +7,7 @@ import { Archive, Bell, Check, ChevronDown, Clock, ExternalLink, LayoutGrid, Lis
 import { refreshQuiet } from "@/client/refreshQuiet";
 import { COMMENT_EMOJIS } from "@/lib/commentReactions";
 import { taskDeadline } from "@/lib/workDeadline";
-import { WORK_FILTERS, matchesWorkFilter } from "@/lib/workPulse";
+import { WORK_FILTERS, matchesWorkFilter, workBoardHref } from "@/lib/workPulse";
 import Notice from "@/components/Notice";
 import {
   addCommentAction,
@@ -1829,10 +1829,19 @@ export default function WorkBoard({
   data,
   filtre = "",
   kart = "",
+  alan = "",
+  duzen = "",
+  atanan = "",
+  q: initialQuery = "",
 }) {
   const router = useRouter();
   const [tasks, setTasks] = useState(data.tasks);
-  const [spaceId, setSpaceId] = useState(data.spaces[0]?.id ?? "");
+  const [spaceId, setSpaceId] = useState(() => {
+    if (alan && data.spaces.some((space) => space.id === alan)) {
+      return alan;
+    }
+    return data.spaces[0]?.id ?? "";
+  });
   const [adding, setAdding] = useState(false);
   const [spaceName, setSpaceName] = useState("");
   const [editor, setEditor] = useState(null);
@@ -1841,10 +1850,12 @@ export default function WorkBoard({
   const [focusing, setFocusing] = useState(false);
   const [revision, setRevision] = useState(null);
   const [clearedComments, setClearedComments] = useState({});
-  const [query, setQuery] = useState("");
-  const [assigneeFilter, setAssigneeFilter] = useState("");
+  const [query, setQuery] = useState(initialQuery);
+  const [assigneeFilter, setAssigneeFilter] = useState(() => (
+    atanan && data.people.some((person) => person.id === atanan) ? atanan : ""
+  ));
   const [assigneeOpen, setAssigneeOpen] = useState(false);
-  const [view, setView] = useState("board");
+  const [view, setView] = useState(duzen === "liste" ? "list" : "board");
   const [archiving, setArchiving] = useState(false);
   const dragging = useRef(null);
   const moveLock = useRef(0);
@@ -1855,7 +1866,29 @@ export default function WorkBoard({
   const queryJump = useRef("");
   const moved = useRef(false);
   const openedKart = useRef(false);
+  const urlSyncReady = useRef(false);
   const incoming = JSON.stringify(data.tasks);
+
+  function boardHref(overrides = {}) {
+    return workBoardHref({
+      filtre,
+      alan: spaceId,
+      duzen: view === "list" ? "liste" : "",
+      atanan: assigneeFilter,
+      q: query,
+      kart: editor?.id ?? "",
+      ...overrides,
+    });
+  }
+
+  function syncBoardUrl(overrides = {}) {
+    if (typeof window === "undefined") return;
+    const href = boardHref(overrides);
+    const current = `${window.location.pathname}${window.location.search}`;
+    if (current !== href) {
+      window.history.replaceState(window.history.state, "", href);
+    }
+  }
 
   useEffect(() => {
     if (moveLock.current > 0) return;
@@ -1890,6 +1923,18 @@ export default function WorkBoard({
     setSpaceId(task.spaceId);
     setEditor({ id: task.id, column: task.column });
   }, [kart, tasks]);
+
+  useEffect(() => {
+    if (!urlSyncReady.current) {
+      urlSyncReady.current = true;
+      syncBoardUrl({ kart: editor?.id || kart || "" });
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      syncBoardUrl();
+    }, query ? 250 : 0);
+    return () => clearTimeout(timer);
+  }, [spaceId, view, assigneeFilter, query, editor?.id, filtre]);
 
   useEffect(() => {
     if (!filtre) return;
@@ -2278,7 +2323,7 @@ export default function WorkBoard({
               return (
                 <Link
                   key={item.key}
-                  href={active ? "/is-takibi" : `/is-takibi?filtre=${item.key}`}
+                  href={boardHref({ filtre: active ? "" : item.key, kart: "" })}
                   className={`inline-flex h-8 items-center rounded-full px-3 text-xs font-medium no-underline transition-colors ${active ? "bg-slate-900 text-white shadow-sm" : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-800"}`}
                 >
                   {item.label}
@@ -2335,20 +2380,20 @@ export default function WorkBoard({
             {filtre && WORK_FILTERS[filtre] && !QUICK_FILTERS.some((item) => item.key === filtre) ? (
               <span className="inline-flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">
                 {WORK_FILTERS[filtre]}
-                <Link href="/is-takibi" className="text-[#03624c] no-underline">Kaldır</Link>
+                <Link href={boardHref({ filtre: "", kart: "" })} className="text-[#03624c] no-underline">Kaldır</Link>
               </span>
             ) : null}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <div className="inline-flex h-8 items-center gap-0.5 rounded-lg border border-slate-200 bg-slate-50 p-0.5">
               <Link
-                href="/is-takibi"
+                href={boardHref({ sekme: "", kart: "" })}
                 className="inline-flex h-7 items-center rounded-md bg-white px-2.5 text-xs font-medium text-slate-800 no-underline shadow-sm"
               >
                 Kartlar
               </Link>
               <Link
-                href="/is-takibi?sekme=calisma"
+                href={workBoardHref({ sekme: "calisma" })}
                 className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium text-slate-500 no-underline hover:text-slate-700"
               >
                 Çalışma

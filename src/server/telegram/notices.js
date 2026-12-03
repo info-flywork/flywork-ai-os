@@ -32,6 +32,10 @@ export async function loadMealCloseNotice(db, date) {
           soupItem: { select: { name: true } },
           sideItem: { select: { name: true } },
           dessertItem: { select: { name: true } },
+          extras: {
+            select: { item: { select: { name: true } } },
+            orderBy: { sortOrder: "asc" },
+          },
         },
       },
     },

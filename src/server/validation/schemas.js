@@ -103,6 +103,7 @@ export const mealOrderSchema = z.object({
   soupItemId: optionalId,
   sideItemId: optionalId,
   dessertItemId: optionalId,
+  extraItemIds: z.array(z.string().trim().min(1)).max(40).optional().default([]),
   absent: z.boolean().optional(),
   note: z.string().trim().max(300).optional().or(z.literal("")),
 });

@@ -7,6 +7,30 @@ export const WORK_FILTERS = {
   revize: "Revizede olan",
 };
 
+export function workBoardHref({
+  sekme = "",
+  filtre = "",
+  alan = "",
+  duzen = "",
+  atanan = "",
+  q = "",
+  kart = "",
+  gorunum = "",
+} = {}) {
+  const params = new URLSearchParams();
+  if (sekme === "calisma") params.set("sekme", "calisma");
+  if (filtre && WORK_FILTERS[filtre]) params.set("filtre", filtre);
+  if (alan) params.set("alan", alan);
+  if (duzen === "liste") params.set("duzen", "liste");
+  if (atanan) params.set("atanan", atanan);
+  const query = q.trim();
+  if (query) params.set("q", query);
+  if (kart) params.set("kart", kart);
+  if (gorunum === "calisan") params.set("gorunum", "calisan");
+  const qs = params.toString();
+  return qs ? `/is-takibi?${qs}` : "/is-takibi";
+}
+
 export const COLUMN_LABEL = {
   POOL: "İş Havuzu",
   DOING: "Yapılıyor",

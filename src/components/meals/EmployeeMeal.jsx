@@ -5,7 +5,14 @@ import { Check, Utensils, X } from "lucide-react";
 import Notice from "@/components/Notice";
 import TelegramPairing from "@/components/automation/TelegramPairing";
 import { saveOrderAction } from "@/app/(panel)/yemek-yonetimi/actions";
-import { mealGroup, sharesGroup } from "@/server/meals/selection";
+import {
+  FREE_EXTRA_CATEGORIES,
+  isFreeExtraItem,
+  isMealMainItem,
+  itemCategoryName,
+  mealGroup,
+  sharesGroup,
+} from "@/server/meals/selection";
 import { useQuietAction } from "@/client/refreshQuiet";
 
 const SLOT_LABELS = {
@@ -13,7 +20,7 @@ const SLOT_LABELS = {
   SOUP: "Çorbalar",
   SIDE: "Garnitürler",
   DESSERT: "Tatlılar",
-} ;
+};
 
 
 
@@ -65,6 +72,7 @@ const CATEGORY_ORDER = [
   "Makarnalar",
   "Pilav Üstü",
   "Yan Ürünler",
+  "Pilavlar",
   "Tatlılar",
 ];
 
@@ -128,7 +136,13 @@ export default function EmployeeMeal({
   const [mainId, setMainId] = useState(day?.order?.itemId ?? "");
   const [soupId, setSoupId] = useState(day?.order?.soupItemId ?? "");
   const [sideId, setSideId] = useState(day?.order?.sideItemId ?? "");
-  const [dessertId, setDessertId] = useState(day?.order?.dessertItemId ?? "");
+  const [extraIds, setExtraIds] = useState(() => {
+    const saved = day?.order?.extraItemIds;
+    if (Array.isArray(saved) && saved.length > 0) {
+      return saved;
+    }
+    return day?.order?.dessertItemId ? [day.order.dessertItemId] : [];
+  });
   const [legacyId, setLegacyId] = useState(day?.order?.itemId ?? "");
   const [absent, setAbsent] = useState(day?.order?.absent ?? false);
   const intent = useRef(null);
@@ -141,7 +155,12 @@ export default function EmployeeMeal({
     setMainId(next?.order?.itemId ?? "");
     setSoupId(next?.order?.soupItemId ?? "");
     setSideId(next?.order?.sideItemId ?? "");
-    setDessertId(next?.order?.dessertItemId ?? "");
+    const nextExtras = next?.order?.extraItemIds;
+    setExtraIds(Array.isArray(nextExtras) && nextExtras.length > 0
+      ? nextExtras
+      : next?.order?.dessertItemId
+        ? [next.order.dessertItemId]
+        : []);
     setLegacyId(next?.order?.itemId ?? "");
     setAbsent(next?.order?.absent ?? false);
     setNote(next?.order?.note ?? "");
@@ -158,44 +177,70 @@ export default function EmployeeMeal({
     });
   }, [selectable]);
   const selectedMain = selectable.find((item) => item.id === mainId);
+  const mealMainSelected = Boolean(selectedMain && isMealMainItem(selectedMain));
+  const viewingFreeCategory = FREE_EXTRA_CATEGORIES.includes(category);
   const groupedMenu = selectable.some((item) => item.choiceKey);
   const group = mealGroup(selectedMain?.choiceKey);
   const groupKey = group.key;
   const exclusive = group.mode === "or" || group.mode === "salad";
   const inGroup = (item, key) => sharesGroup(item.choiceKey, key);
-  const soups = groupedMenu
+  const soups = mealMainSelected && groupedMenu
     ? selectable.filter((item) => item.slot === "SOUP" && groupKey && inGroup(item, groupKey))
-    : selectable.filter((item) => item.slot === "SOUP");
-  const sides = groupedMenu
+    : mealMainSelected
+      ? selectable.filter((item) => item.slot === "SOUP")
+      : [];
+  const sides = mealMainSelected && groupedMenu
     ? selectable.filter((item) => item.slot === "SIDE" && groupKey && inGroup(item, groupKey))
-    : selectable.filter((item) => item.slot === "SIDE");
-  const visibleMains = selectable.filter((item) => item.slot === "MAIN" && item.categoryName === category);
-  const visibleDesserts = selectable.filter((item) => item.slot === "DESSERT" && item.categoryName === category);
-  const invalidNames = [mainId, soupId, sideId, dessertId]
+    : mealMainSelected
+      ? selectable.filter((item) => item.slot === "SIDE")
+      : [];
+  const visibleMains = viewingFreeCategory
+    ? []
+    : selectable.filter((item) => item.slot === "MAIN" && item.categoryName === category && isMealMainItem(item));
+  const freeCategoryItems = viewingFreeCategory
+    ? selectable.filter((item) => itemCategoryName(item) === category || (category === "Tatlılar" && item.slot === "DESSERT"))
+    : [];
+  const yanExtras = selectable.filter((item) => itemCategoryName(item) === "Yan Ürünler");
+  const pilavExtras = selectable.filter((item) => itemCategoryName(item) === "Pilavlar");
+  const tatliExtras = selectable.filter((item) => item.slot === "DESSERT" || itemCategoryName(item) === "Tatlılar");
+  const invalidNames = [mainId, soupId, sideId, ...extraIds]
     .map((id) => menu?.items.find((item) => item.id === id))
     .filter((item) => Boolean(item && item.available === false))
     .map((item) => item.name);
   const locked = !day?.open;
-  const saladOrCacik = group.mode === "and" && sides.length > 0 && sides.every((item) => {
-    const name = item.name.toLocaleUpperCase("tr-TR");
-    return name === "SALATA" || name === "CACIK";
-  });
-  const companionReady = exclusive
-    ? Boolean((soupId && !sideId) || (!soupId && sideId))
-    : Boolean((soups.length === 0 || soupId) && (sides.length === 0 || sideId));
+  const saladOrCacik = group.mode === "salad" && sides.some((item) => item.name.toLocaleUpperCase("tr-TR") === "CACIK");
+  const companionReady = !mealMainSelected
+    ? true
+    : exclusive
+      ? Boolean((soupId && !sideId) || (!soupId && sideId))
+      : Boolean((soups.length === 0 || soupId) && (sides.length === 0 || sideId));
   const ready = (absent || (slotted ? Boolean(mainId && companionReady) : Boolean(legacyId))) && invalidNames.length === 0;
+  function extraLabel(item) {
+    const category = itemCategoryName(item);
+    if (category === "Pilavlar") {
+      return "Pilav";
+    }
+    if (category === "Yan Ürünler") {
+      return "Yan ürün";
+    }
+    return "Tatlı";
+  }
   const summaryRows = [
     mainId ? { id: mainId, slot: "MAIN" , label: "Ana yemek" } : null,
     soupId ? { id: soupId, slot: "SOUP" , label: "Menü seçimi" } : null,
     sideId ? { id: sideId, slot: "SIDE" , label: "Menü seçimi" } : null,
-    dessertId ? { id: dessertId, slot: "DESSERT" , label: "Tatlı" } : null,
+    ...extraIds.map((id) => ({ id, slot: "EXTRA", label: "Ekstra" })),
     !slotted && legacyId ? { id: legacyId, slot: "MAIN" , label: "Ana yemek" } : null,
   ].flatMap((row) => {
     if (!row) {
       return [];
     }
     const item = menu?.items.find((entry) => entry.id === row.id);
-    return item ? [{ ...row, name: mealName(item.name), photoUrl: item.photoUrl }] : [];
+    if (!item) {
+      return [];
+    }
+    const label = row.slot === "EXTRA" ? extraLabel(item) : row.label;
+    return [{ ...row, label, name: mealName(item.name), photoUrl: item.photoUrl }];
   });
 
   function clearSummary(slot) {
@@ -212,7 +257,10 @@ export default function EmployeeMeal({
       setSideId("");
       return;
     }
-    setDessertId("");
+  }
+
+  function clearExtra(id) {
+    setExtraIds((current) => current.filter((value) => value !== id));
   }
 
   useEffect(() => {
@@ -229,7 +277,7 @@ export default function EmployeeMeal({
       setMainId("");
       setSoupId("");
       setSideId("");
-      setDessertId("");
+      setExtraIds([]);
       setLegacyId("");
       setNote("");
       setAbsent(false);
@@ -245,8 +293,17 @@ export default function EmployeeMeal({
   }, [categories, category]);
 
   function chooseMain(id) {
-    setMainId(id);
     const next = selectable.find((item) => item.id === id);
+    if (next && isFreeExtraItem(next) && mealMainSelected) {
+      toggleExtra(id);
+      return;
+    }
+    setMainId(id);
+    if (next && isFreeExtraItem(next)) {
+      setSoupId("");
+      setSideId("");
+      return;
+    }
     const nextGroup = mealGroup(next?.choiceKey);
     if (!nextGroup.key) {
       return;
@@ -260,6 +317,16 @@ export default function EmployeeMeal({
       setSideId("");
     }
   }
+
+  function toggleExtra(id) {
+    setExtraIds((current) => (current.includes(id) ? current.filter((value) => value !== id) : [...current, id]));
+  }
+
+  function chooseExtra(id) {
+    toggleExtra(id);
+  }
+
+  const blockedIds = [mainId, soupId, sideId, ...extraIds];
 
   function chooseSoup(id) {
     setSoupId(id);
@@ -327,7 +394,9 @@ export default function EmployeeMeal({
                   <input type="hidden" name="mainItemId" value={mainId} />
                   <input type="hidden" name="soupItemId" value={soupId} />
                   <input type="hidden" name="sideItemId" value={sideId} />
-                  <input type="hidden" name="dessertItemId" value={dessertId} />
+                  {extraIds.map((id) => (
+                    <input key={id} type="hidden" name="extraItemIds" value={id} />
+                  ))}
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[#03624c]/10 px-4 py-3">
                     <div>
                       <p className="font-semibold text-slate-800">🏠 Bugün ofiste olmayacağım</p>
@@ -394,28 +463,56 @@ export default function EmployeeMeal({
                       {slotted ? (
                         <>
                           {visibleMains.length > 0 ? (
-                            <SlotGroup slot="MAIN" items={visibleMains} selected={mainId} blocked={[mainId, soupId, sideId, dessertId]} onSelect={chooseMain} />
+                            <SlotGroup slot="MAIN" items={visibleMains} selected={mainId} blocked={blockedIds} onSelect={chooseMain} />
                           ) : null}
-                          {group.mode === "or" && (soups.length > 0 || sides.length > 0) ? (
+                          {viewingFreeCategory && freeCategoryItems.length > 0 ? (
+                            <SlotGroup
+                              slot="DESSERT"
+                              items={freeCategoryItems}
+                              selected={mealMainSelected ? extraIds : mainId}
+                              blocked={blockedIds}
+                              onSelect={mealMainSelected ? chooseExtra : chooseMain}
+                              onClear={mealMainSelected && extraIds.length > 0 ? () => setExtraIds([]) : undefined}
+                              title={category}
+                              hint={mealMainSelected ? "(sınırsız ekstra)" : "(1 tane seç)"}
+                              multi={mealMainSelected}
+                            />
+                          ) : null}
+                          {mealMainSelected && group.mode === "or" && (soups.length > 0 || sides.length > 0) ? (
                             <p className="text-sm text-slate-500">Pilav ya da çorba seçilir. Pilav olarak yalnızca pirinç veya bulgur var.</p>
                           ) : null}
-                          {group.mode === "salad" && (soups.length > 0 || sides.length > 0) ? (
-                            <p className="text-sm text-slate-500">Çorba ya da salata seçilir. İkisi birlikte seçilemez.</p>
+                          {mealMainSelected && group.mode === "salad" && (soups.length > 0 || sides.length > 0) ? (
+                            <p className="text-sm text-slate-500">
+                              {saladOrCacik
+                                ? "Çorba, salata ya da cacık seçilir. Üçünden yalnızca biri alınır."
+                                : "Çorba ya da salata seçilir. İkisi birlikte seçilemez."}
+                            </p>
                           ) : null}
-                          {saladOrCacik ? (
-                            <p className="text-sm text-slate-500">Çorba seçilir. Yanına salata ya da cacık seçilir.</p>
+                          {mealMainSelected && group.mode === "salad" && sides.length > 0 ? (
+                            <SlotGroup
+                              slot="SIDE"
+                              items={sides}
+                              selected={sideId}
+                              blocked={blockedIds}
+                              onSelect={chooseSide}
+                              title={saladOrCacik ? "Salata veya cacık" : "Salata"}
+                              hint="(çorba yerine)"
+                            />
                           ) : null}
-                          {group.mode === "salad" && sides.length > 0 ? (
-                            <SlotGroup slot="SIDE" items={sides} selected={sideId} blocked={[mainId, soupId, sideId, dessertId]} onSelect={chooseSide} title="Salata" hint="(çorba yerine)" />
+                          {mealMainSelected && soups.length > 0 ? (
+                            <SlotGroup slot="SOUP" items={soups} selected={soupId} blocked={blockedIds} onSelect={chooseSoup} hint={group.mode === "salad" ? (saladOrCacik ? "(üçünden biri)" : "(çorba ya da salata)") : group.mode === "or" ? "(pilav ya da çorba)" : undefined} />
                           ) : null}
-                          {category !== "Tatlılar" && soups.length > 0 ? (
-                            <SlotGroup slot="SOUP" items={soups} selected={soupId} blocked={[mainId, soupId, sideId, dessertId]} onSelect={chooseSoup} hint={group.mode === "salad" ? "(çorba ya da salata)" : group.mode === "or" ? "(pilav ya da çorba)" : undefined} />
+                          {mealMainSelected && group.mode !== "salad" && sides.length > 0 ? (
+                            <SlotGroup slot="SIDE" items={sides} selected={sideId} blocked={blockedIds} onSelect={chooseSide} title={group.mode === "or" ? "Pilav" : undefined} hint={group.mode === "or" ? "(pirinç veya bulgur)" : undefined} />
                           ) : null}
-                          {group.mode !== "salad" && sides.length > 0 ? (
-                            <SlotGroup slot="SIDE" items={sides} selected={sideId} blocked={[mainId, soupId, sideId, dessertId]} onSelect={chooseSide} title={saladOrCacik ? "Salata veya cacık" : group.mode === "or" ? "Pilav" : undefined} hint={saladOrCacik ? "(birini seç)" : group.mode === "or" ? "(pirinç veya bulgur)" : undefined} />
+                          {mealMainSelected && !viewingFreeCategory && yanExtras.length > 0 ? (
+                            <SlotGroup slot="DESSERT" items={yanExtras} selected={extraIds} blocked={blockedIds} onSelect={chooseExtra} onClear={extraIds.some((id) => yanExtras.some((item) => item.id === id)) ? () => setExtraIds((current) => current.filter((id) => !yanExtras.some((item) => item.id === id))) : undefined} title="Yan Ürünler" hint="(sınırsız)" multi />
                           ) : null}
-                          {visibleDesserts.length > 0 ? (
-                            <SlotGroup slot="DESSERT" items={visibleDesserts} selected={dessertId} blocked={[mainId, soupId, sideId, dessertId]} onSelect={setDessertId} onClear={dessertId ? () => setDessertId("") : undefined} />
+                          {mealMainSelected && !viewingFreeCategory && pilavExtras.length > 0 ? (
+                            <SlotGroup slot="DESSERT" items={pilavExtras} selected={extraIds} blocked={blockedIds} onSelect={chooseExtra} onClear={extraIds.some((id) => pilavExtras.some((item) => item.id === id)) ? () => setExtraIds((current) => current.filter((id) => !pilavExtras.some((item) => item.id === id))) : undefined} title="Pilavlar" hint="(sınırsız)" multi />
+                          ) : null}
+                          {mealMainSelected && !viewingFreeCategory && tatliExtras.length > 0 ? (
+                            <SlotGroup slot="DESSERT" items={tatliExtras} selected={extraIds} blocked={blockedIds} onSelect={chooseExtra} onClear={extraIds.some((id) => tatliExtras.some((item) => item.id === id)) ? () => setExtraIds((current) => current.filter((id) => !tatliExtras.some((item) => item.id === id))) : undefined} title="Tatlılar" hint="(sınırsız)" multi />
                           ) : null}
                         </>
                       ) : (
@@ -464,7 +561,7 @@ export default function EmployeeMeal({
                         type="button"
                         className="shrink-0 p-1 text-slate-400"
                         aria-label={`${row.name} kaldır`}
-                        onClick={() => clearSummary(row.slot)}
+                        onClick={() => (row.slot === "EXTRA" ? clearExtra(row.id) : clearSummary(row.slot))}
                       >
                         <X size={16} aria-hidden="true" />
                       </button>
@@ -511,6 +608,7 @@ function SlotGroup({
   onClear,
   title,
   hint,
+  multi = false,
 }
 
 
@@ -526,7 +624,7 @@ function SlotGroup({
       <div className="flex items-center justify-between gap-2">
         <h2 className="text-base font-bold text-[#1e293b]">
           {title ?? SLOT_LABELS[slot]}{" "}
-          <span className="font-medium text-slate-400">{hint ?? (slot === "DESSERT" ? "(isteğe bağlı)" : "(1 tane seç)")}</span>
+          <span className="font-medium text-slate-400">{hint ?? (slot === "DESSERT" ? "(sınırsız)" : "(1 tane seç)")}</span>
         </h2>
         {onClear ? (
           <button type="button" className="text-sm font-semibold text-slate-500" onClick={onClear}>
@@ -542,9 +640,10 @@ function SlotGroup({
             <FoodCard
               key={item.id}
               item={item}
-              active={selected === item.id}
-              name={slot === "MAIN" ? "mainItemId" : slot === "SOUP" ? "soupItemId" : slot === "SIDE" ? "sideItemId" : "dessertItemId"}
-              disabled={blocked.includes(item.id) && selected !== item.id}
+              active={Array.isArray(selected) ? selected.includes(item.id) : selected === item.id}
+              name={multi ? undefined : slot === "MAIN" ? "mainItemId" : slot === "SOUP" ? "soupItemId" : slot === "SIDE" ? "sideItemId" : undefined}
+              multi={multi}
+              disabled={blocked.includes(item.id) && !(Array.isArray(selected) ? selected.includes(item.id) : selected === item.id)}
               onSelect={() => onSelect(item.id)}
             />
           ))}
@@ -558,6 +657,7 @@ function FoodCard({
   item,
   active,
   name,
+  multi = false,
   disabled,
   onSelect,
 }
@@ -573,7 +673,7 @@ function FoodCard({
     >
       <input
         className="sr-only"
-        type="radio"
+        type={multi ? "checkbox" : "radio"}
         name={name}
         value={item.id}
         checked={active}

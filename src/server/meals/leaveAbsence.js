@@ -50,6 +50,7 @@ export async function markMealsAbsentForLeave(db, request) {
       continue;
     }
     await db.mealOrder.update({ where: { id: existing.id }, data: absenceData() });
+    await db.mealOrderExtra.deleteMany({ where: { orderId: existing.id } });
   }
 }
 

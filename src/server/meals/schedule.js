@@ -192,13 +192,17 @@ function isExtra(name) {
   return name.toLocaleUpperCase("tr-TR") === "CACIK";
 }
 
-export function mealLine(order
+export function mealExtraNames(order) {
+  const fromRows = (order.extras ?? [])
+    .map((row) => row.item?.name ?? row.name)
+    .filter((name) => Boolean(name?.trim()));
+  if (fromRows.length > 0) {
+    return fromRows;
+  }
+  return order.dessertItem?.name ? [order.dessertItem.name] : [];
+}
 
-
-
-
-
-) {
+export function mealLine(order) {
   if (order.absent) {
     return "Ofiste değil";
   }
@@ -218,7 +222,9 @@ export function mealLine(order
   push(order.item?.name, false);
   push(order.soupItem?.name, false);
   push(order.sideItem?.name, false);
-  push(order.dessertItem?.name, true);
+  for (const name of mealExtraNames(order)) {
+    push(name, true);
+  }
   if (parts.length === 0 && extras.length === 0) {
     return "Seçim yok";
   }

@@ -284,6 +284,24 @@ describe.skipIf(!databaseReady)("yemek kataloğu aktarımı veritabanı", () => 
     );
     expect(withDessert.id).toBe(withoutDessert.id);
     expect(withDessert.dessertItemId).toBe(ids.dessertItemId);
+    expect(withDessert.extraItemIds).toEqual([ids.dessertItemId]);
+    expect(await db.mealOrderExtra.count({ where: { orderId: withDessert.id } })).toBe(1);
+    const freeExtras = menu.items.filter((item) => item.slot === "DESSERT" || /yan|pilav|tatlı/i.test(item.name));
+    if (freeExtras.length >= 2) {
+      const multi = await saveOwnMealOrder(
+        employeeRow,
+        {
+          menuId: menu.id,
+          mainItemId: ids.mainItemId,
+          soupItemId: ids.soupItemId,
+          sideItemId: ids.sideItemId,
+          extraItemIds: freeExtras.slice(0, 2).map((item) => item.id),
+        },
+        morning,
+      );
+      expect(multi.extraItemIds).toHaveLength(2);
+      expect(await db.mealOrderExtra.count({ where: { orderId: multi.id } })).toBe(2);
+    }
     expect(await db.mealOrder.count({ where: { userId: employeeRow.id, menuId: menu.id } })).toBe(1);
     const mainPrice = menu.items.find((item) => item.slot === "MAIN");
     expect(Number(mainPrice?.price)).toBe(19.9);

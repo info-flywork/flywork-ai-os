@@ -316,10 +316,12 @@ model MealMenuItem {
   soupOrders         MealOrder[]      @relation("MealSoup")
   sideOrders         MealOrder[]      @relation("MealSide")
   dessertOrders      MealOrder[]      @relation("MealDessert")
+  orderExtras        MealOrderExtra[]
   guestOrders        MealGuestOrder[] @relation("GuestMain")
   guestSoupOrders    MealGuestOrder[] @relation("GuestSoup")
   guestSideOrders    MealGuestOrder[] @relation("GuestSide")
   guestDessertOrders MealGuestOrder[] @relation("GuestDessert")
+  guestOrderExtras   MealGuestOrderExtra[]
 
   @@index([menuId])
   @@index([dishId])
@@ -339,6 +341,7 @@ model MealOrder {
   sideItem      MealMenuItem?   @relation("MealSide", fields: [sideItemId], references: [id], onDelete: Restrict)
   dessertItemId String?
   dessertItem   MealMenuItem?   @relation("MealDessert", fields: [dessertItemId], references: [id], onDelete: Restrict)
+  extras        MealOrderExtra[]
   absent        Boolean         @default(false)
   note       String? @db.Text
   status     MealOrderStatus @default(RECEIVED)
@@ -350,6 +353,19 @@ model MealOrder {
   @@index([soupItemId])
   @@index([sideItemId])
   @@index([dessertItemId])
+}
+
+model MealOrderExtra {
+  id        String       @id @default(cuid())
+  orderId   String
+  order     MealOrder    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      MealMenuItem @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  sortOrder Int          @default(0)
+
+  @@unique([orderId, itemId])
+  @@index([orderId])
+  @@index([itemId])
 }
 
 model MealGuestOrder {
@@ -365,6 +381,7 @@ model MealGuestOrder {
   sideItem      MealMenuItem? @relation("GuestSide", fields: [sideItemId], references: [id], onDelete: Restrict)
   dessertItemId String?
   dessertItem   MealMenuItem? @relation("GuestDessert", fields: [dessertItemId], references: [id], onDelete: Restrict)
+  extras        MealGuestOrderExtra[]
   note          String?       @db.Text
   createdById   String
   createdBy     User          @relation("MealGuestCreator", fields: [createdById], references: [id], onDelete: Restrict)
@@ -373,6 +390,19 @@ model MealGuestOrder {
 
   @@index([menuId])
   @@index([createdById])
+}
+
+model MealGuestOrderExtra {
+  id           String         @id @default(cuid())
+  guestOrderId String
+  guestOrder   MealGuestOrder @relation(fields: [guestOrderId], references: [id], onDelete: Cascade)
+  itemId       String
+  item         MealMenuItem   @relation(fields: [itemId], references: [id], onDelete: Restrict)
+  sortOrder    Int            @default(0)
+
+  @@unique([guestOrderId, itemId])
+  @@index([guestOrderId])
+  @@index([itemId])
 }
 
 model MealOrderAudit {

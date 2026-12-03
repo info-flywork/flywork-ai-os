@@ -40,11 +40,21 @@ export function mealOrderTotals(orders) {
     add(all, order.item?.name);
     add(all, order.soupItem?.name);
     add(all, order.sideItem?.name);
-    add(all, order.dessertItem?.name);
+    const extraNames = (order.extras ?? [])
+      .map((row) => row.item?.name ?? row.name)
+      .filter(Boolean);
+    if (extraNames.length > 0) {
+      for (const name of extraNames) {
+        add(all, name);
+        add(dessert, name);
+      }
+    } else {
+      add(all, order.dessertItem?.name);
+      add(dessert, order.dessertItem?.name);
+    }
     add(main, order.item?.name);
     add(soup, order.soupItem?.name);
     add(side, order.sideItem?.name);
-    add(dessert, order.dessertItem?.name);
   }
   return {
     rows: rows(all),
