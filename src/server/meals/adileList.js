@@ -26,10 +26,11 @@ const SECTION_HEADERS = new Set([
   "MAKARNALAR",
   "PİLAV ÜSTÜ",
   "YAN ÜRÜNLER",
+  "PİLAVLAR",
   "TATLILAR",
 ]);
 
-const EXTRA_SECTIONS = new Set(["YAN ÜRÜNLER", "TATLILAR"]);
+const EXTRA_SECTIONS = new Set(["YAN ÜRÜNLER", "PİLAVLAR", "TATLILAR"]);
 const EXCLUDED_NAMES = new Set(["KELLE PAÇA ÇORBASI (ANTEP USULÜ)"]);
 
 function fold(value) {
