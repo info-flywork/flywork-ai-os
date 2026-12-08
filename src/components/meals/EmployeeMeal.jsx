@@ -200,9 +200,6 @@ export default function EmployeeMeal({
   const freeCategoryItems = viewingFreeCategory
     ? selectable.filter((item) => itemCategoryName(item) === category || (category === "Tatlılar" && item.slot === "DESSERT"))
     : [];
-  const yanExtras = selectable.filter((item) => itemCategoryName(item) === "Yan Ürünler");
-  const pilavExtras = selectable.filter((item) => itemCategoryName(item) === "Pilavlar");
-  const tatliExtras = selectable.filter((item) => item.slot === "DESSERT" || itemCategoryName(item) === "Tatlılar");
   const invalidNames = [mainId, soupId, sideId, ...extraIds]
     .map((id) => menu?.items.find((item) => item.id === id))
     .filter((item) => Boolean(item && item.available === false))
@@ -504,15 +501,6 @@ export default function EmployeeMeal({
                           ) : null}
                           {mealMainSelected && group.mode !== "salad" && sides.length > 0 ? (
                             <SlotGroup slot="SIDE" items={sides} selected={sideId} blocked={blockedIds} onSelect={chooseSide} title={group.mode === "or" ? "Pilav" : undefined} hint={group.mode === "or" ? "(pirinç veya bulgur)" : undefined} />
-                          ) : null}
-                          {mealMainSelected && !viewingFreeCategory && yanExtras.length > 0 ? (
-                            <SlotGroup slot="DESSERT" items={yanExtras} selected={extraIds} blocked={blockedIds} onSelect={chooseExtra} onClear={extraIds.some((id) => yanExtras.some((item) => item.id === id)) ? () => setExtraIds((current) => current.filter((id) => !yanExtras.some((item) => item.id === id))) : undefined} title="Yan Ürünler" hint="(sınırsız)" multi />
-                          ) : null}
-                          {mealMainSelected && !viewingFreeCategory && pilavExtras.length > 0 ? (
-                            <SlotGroup slot="DESSERT" items={pilavExtras} selected={extraIds} blocked={blockedIds} onSelect={chooseExtra} onClear={extraIds.some((id) => pilavExtras.some((item) => item.id === id)) ? () => setExtraIds((current) => current.filter((id) => !pilavExtras.some((item) => item.id === id))) : undefined} title="Pilavlar" hint="(sınırsız)" multi />
-                          ) : null}
-                          {mealMainSelected && !viewingFreeCategory && tatliExtras.length > 0 ? (
-                            <SlotGroup slot="DESSERT" items={tatliExtras} selected={extraIds} blocked={blockedIds} onSelect={chooseExtra} onClear={extraIds.some((id) => tatliExtras.some((item) => item.id === id)) ? () => setExtraIds((current) => current.filter((id) => !tatliExtras.some((item) => item.id === id))) : undefined} title="Tatlılar" hint="(sınırsız)" multi />
                           ) : null}
                         </>
                       ) : (
