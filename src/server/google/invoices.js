@@ -223,7 +223,7 @@ async function importPaymentNotice(db, gmail, report, actorId, messageId) {
   const payment = parsePaymentMail(message.text, { fallbackDate: message.date });
   if (!payment) return;
   report.found += 1;
-  const identity = await knownIdentity(db, payment.vendor, payment.reference);
+  const identity = await knownIdentity(db, payment.vendor, payment.reference, payment.issuedOn);
   if (identity) {
     await remember(db, {
       gmailMessageId: messageId,
@@ -397,7 +397,8 @@ async function importOne(
     await markOutgoing(db, report, input, vendor);
     return;
   }
-  const identity = await knownIdentity(db, vendor, number);
+  const issuedOn = reading.fields.issuedOn ?? "";
+  const identity = await knownIdentity(db, vendor, number, issuedOn);
   if (identity) {
     await duplicate(number, vendor, identity);
     return;
@@ -405,7 +406,7 @@ async function importOne(
   const draft = emptyDraft();
   draft.vendor = vendor;
   draft.number = number;
-  draft.issuedOn = reading.fields.issuedOn ?? "";
+  draft.issuedOn = issuedOn;
   draft.amount = reading.fields.amount ?? "";
   draft.currency = reading.fields.currency ?? "";
   draft.tax = reading.fields.tax ?? "";
@@ -543,20 +544,41 @@ async function knownDocument(db, hash) {
   return document?.invoiceId ?? null;
 }
 
-async function knownIdentity(db, vendor, number) {
+async function knownIdentity(db, vendor, number, issuedOn = "") {
   if (vendor.trim().length < 2 || !number.trim()) {
     return null;
   }
   const key = vendorKey(vendor);
-  const invoice = await db.invoice.findUnique({
-    where: { vendorKey_number: { vendorKey: key, number: number.trim() } },
-    select: { id: true },
-  });
-  if (invoice) {
-    return invoice.id;
+  const trimmedNumber = number.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(issuedOn)) {
+    const invoice = await db.invoice.findUnique({
+      where: {
+        vendorKey_number_issuedOn: {
+          vendorKey: key,
+          number: trimmedNumber,
+          issuedOn: dateOnly(issuedOn),
+        },
+      },
+      select: { id: true },
+    });
+    if (invoice) {
+      return invoice.id;
+    }
+    const review = await db.invoiceReview.findFirst({
+      where: {
+        number: trimmedNumber,
+        issuedOn: dateOnly(issuedOn),
+        vendor: { not: null },
+      },
+      select: { invoiceId: true, vendor: true },
+    });
+    if (review?.vendor && vendorKey(review.vendor) === key) {
+      return review.invoiceId ?? "review";
+    }
+    return null;
   }
   const reviews = await db.invoiceReview.findMany({
-    where: { number: number.trim() },
+    where: { number: trimmedNumber, issuedOn: null },
     select: { invoiceId: true, vendor: true },
   });
   const match = reviews.find((row) => row.vendor && vendorKey(row.vendor) === key);

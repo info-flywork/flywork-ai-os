@@ -591,7 +591,7 @@ model Invoice {
   document   InvoiceDocument?
   review     InvoiceReview?
 
-  @@unique([vendorKey, number])
+  @@unique([vendorKey, number, issuedOn])
   @@index([issuedOn, scope])
 }
 
@@ -603,8 +603,10 @@ model InvoiceDocument {
   fileName    String   @db.Text
   contentType String
   sizeBytes   Int
-  contentHash String?  @unique
+  contentHash String?
   createdAt   DateTime @default(now())
+
+  @@index([contentHash])
 }
 
 enum InvoiceReviewStatus {

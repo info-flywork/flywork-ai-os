@@ -236,7 +236,7 @@ export async function createManualFlyworkAction(_state, formData) {
     unstable_rethrow(error);
     const message = toPublicError(error).message;
     if (message === "Bu kayıt zaten var.") {
-      return { ok: false, message: "Bu tedarikçi ve referans zaten kayıtlı." };
+      return { ok: false, message: "Bu tedarikçi, referans ve tarih zaten kayıtlı." };
     }
     return { ok: false, message };
   }

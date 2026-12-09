@@ -977,6 +977,24 @@ function lineAccountLabel(scope, paymentMethod, accountLabel) {
   return picked;
 }
 
+function documentNameKey(fileName) {
+  return String(fileName ?? "")
+    .split(/[/\\]/)
+    .pop()
+    .trim()
+    .toLocaleLowerCase("tr");
+}
+
+async function findSameNamedInvoiceDocument(db, hash, fileName) {
+  if (!hash) return null;
+  const rows = await db.invoiceDocument.findMany({
+    where: { contentHash: hash },
+    select: { id: true, fileName: true },
+  });
+  const key = documentNameKey(fileName);
+  return rows.find((row) => documentNameKey(row.fileName) === key) ?? null;
+}
+
 export async function createManualFlyworkLine(actor, input) {
   assertCan(actor, "invoice:write");
   assertCan(actor, "expense:review");
@@ -1105,7 +1123,7 @@ export async function updateInvoiceLine(actor, input) {
           });
         } catch (error) {
           if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
-            throw new AppError("Bu tedarikçi ve fatura numarası zaten kayıtlı.", "CONFLICT", 409);
+            throw new AppError("Bu tedarikçi, fatura numarası ve tarih zaten kayıtlı.", "CONFLICT", 409);
           }
           throw error;
         }
@@ -1139,7 +1157,7 @@ export async function attachInvoiceFile(actor, invoiceId, expenseId, file) {
   try {
     await withDatabase((db) =>
       db.$transaction(async (tx) => {
-        const duplicate = await tx.invoiceDocument.findUnique({ where: { contentHash: hash }, select: { id: true } });
+        const duplicate = await findSameNamedInvoiceDocument(tx, hash, inspected.fileName);
         if (duplicate) {
           throw new AppError("Bu fatura zaten kayıtlı.", "CONFLICT", 409);
         }
@@ -1218,42 +1236,69 @@ export async function attachInvoiceFile(actor, invoiceId, expenseId, file) {
 export async function deleteInvoiceLine(actor, invoiceId, expenseId) {
   assertCan(actor, "invoice:write");
   assertCan(actor, "expense:review");
-  if (!invoiceId && !expenseId) {
+  const targetInvoiceId = String(invoiceId ?? "").trim();
+  const targetExpenseId = String(expenseId ?? "").trim();
+  if (!targetInvoiceId && !targetExpenseId) {
     throw new AppError("Silinecek satır bulunamadı.", "NOT_FOUND", 404);
   }
   const keys = await withDatabase((db) =>
     db.$transaction(async (tx) => {
       const removable = [];
-      if (invoiceId) {
+      if (targetInvoiceId) {
         const invoice = await tx.invoice.findUnique({
-          where: { id: invoiceId },
+          where: { id: targetInvoiceId },
           include: {
             document: true,
-            review: { select: { storageKey: true } },
+            review: { select: { id: true, storageKey: true } },
             expenses: { include: { document: true } },
           },
         });
         if (!invoice) {
           throw new AppError("Fatura bulunamadı.", "NOT_FOUND", 404);
         }
+        if (invoice.review) {
+          await tx.invoiceReview.update({
+            where: { id: invoice.review.id },
+            data: { invoiceId: null },
+          });
+        }
         for (const expense of invoice.expenses) {
           if (expense.document) removable.push(expense.document.storageKey);
+          await tx.expenseAudit.deleteMany({ where: { expenseId: expense.id } });
+          if (expense.document) {
+            await tx.expenseDocument.delete({ where: { id: expense.document.id } });
+          }
+          await tx.subscriptionRenewal.updateMany({
+            where: { expenseId: expense.id },
+            data: { expenseId: null },
+          });
           await tx.expense.delete({ where: { id: expense.id } });
         }
-        if (invoice.document && invoice.document.storageKey !== invoice.review?.storageKey) {
-          removable.push(invoice.document.storageKey);
+        if (invoice.document) {
+          if (invoice.document.storageKey !== invoice.review?.storageKey) {
+            removable.push(invoice.document.storageKey);
+          }
+          await tx.invoiceDocument.delete({ where: { id: invoice.document.id } });
         }
         await tx.invoice.delete({ where: { id: invoice.id } });
         return removable;
       }
       const expense = await tx.expense.findUnique({
-        where: { id: expenseId },
+        where: { id: targetExpenseId },
         include: { document: true },
       });
       if (!expense || expense.invoiceId) {
         throw new AppError("Harcama bulunamadı.", "NOT_FOUND", 404);
       }
-      if (expense.document) removable.push(expense.document.storageKey);
+      if (expense.document) {
+        removable.push(expense.document.storageKey);
+        await tx.expenseDocument.delete({ where: { id: expense.document.id } });
+      }
+      await tx.expenseAudit.deleteMany({ where: { expenseId: expense.id } });
+      await tx.subscriptionRenewal.updateMany({
+        where: { expenseId: expense.id },
+        data: { expenseId: null },
+      });
       await tx.expense.delete({ where: { id: expense.id } });
       return removable;
     }),
@@ -1381,7 +1426,7 @@ export async function createInvoice(actor, input, file) {
     return { id: invoice.invoice.id, warning: extractedWarning };
   } catch (error) {
     if (error instanceof AppError && error.message === "Bu kayıt zaten var.") {
-      throw new AppError("Bu tedarikçi ve fatura numarası zaten kayıtlı.", "CONFLICT", 409);
+      throw new AppError("Bu tedarikçi, fatura numarası ve tarih zaten kayıtlı.", "CONFLICT", 409);
     }
     throw error;
   }
@@ -1392,9 +1437,7 @@ export async function importFlyworkInvoiceFile(actor, file) {
   assertCan(actor, "expense:create:company");
   const inspected = inspectFinanceFile(file);
   const hash = documentHash(inspected.bytes);
-  const duplicate = await withDatabase((db) =>
-    db.invoiceDocument.findUnique({ where: { contentHash: hash }, select: { id: true } }),
-  );
+  const duplicate = await withDatabase((db) => findSameNamedInvoiceDocument(db, hash, inspected.fileName));
   if (duplicate) {
     throw new AppError("Bu fatura zaten kayıtlı.", "CONFLICT", 409);
   }
@@ -1496,7 +1539,7 @@ export async function importFlyworkInvoiceFile(actor, file) {
     await removeFinanceFile(invoiceKey);
     await removeFinanceFile(expenseKey);
     if (error instanceof AppError && error.message === "Bu kayıt zaten var.") {
-      throw new AppError("Bu tedarikçi ve fatura numarası zaten kayıtlı.", "CONFLICT", 409);
+      throw new AppError("Bu tedarikçi, fatura numarası ve tarih zaten kayıtlı.", "CONFLICT", 409);
     }
     throw error;
   }

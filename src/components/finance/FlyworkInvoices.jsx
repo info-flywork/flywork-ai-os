@@ -101,7 +101,7 @@ function InvoiceLineEditor({ invoice, people, action, pending, onClose }) {
   });
   const selected = invoice.person === "Otomatik"
     ? "otomatik"
-    : spenders.find((person) => person.name === invoice.person)?.id ?? "";
+    : spenders.find((person) => person.name === invoice.person)?.id ?? "otomatik";
   return (
     <form action={action} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
       <input type="hidden" name="invoiceId" value={invoice.invoiceId ?? ""} />
@@ -160,7 +160,6 @@ function InvoiceLineEditor({ invoice, people, action, pending, onClose }) {
       <label className="text-sm">
         Harcamayı yapan
         <select name="person" required defaultValue={selected} className="field mt-1">
-          {selected === "" ? <option value="" disabled>Seç</option> : null}
           {spenders.map((person) => (
             <option key={person.id} value={person.id}>{person.name}</option>
           ))}
@@ -298,6 +297,10 @@ export default function FlyworkInvoices({
   useEffect(() => {
     if (editState?.ok) setEditingId(null);
   }, [editState]);
+
+  useEffect(() => {
+    if (deleteState?.ok) setEditingId(null);
+  }, [deleteState]);
 
   return (
     <div className="space-y-6">
@@ -480,16 +483,20 @@ export default function FlyworkInvoices({
                       <button type="button" className="font-semibold text-[#03624c]" onClick={() => setEditingId(invoice.id)}>
                         Düzenle
                       </button>
-                      <form
-                        action={deleteAction}
-                        onSubmit={(event) => {
-                          if (!window.confirm("Bu harcama satırı silinsin mi?")) event.preventDefault();
+                      <button
+                        type="button"
+                        className="font-semibold text-red-700 disabled:opacity-60"
+                        disabled={deletePending}
+                        onClick={() => {
+                          if (!window.confirm("Bu harcama satırı silinsin mi?")) return;
+                          const data = new FormData();
+                          data.set("invoiceId", invoice.invoiceId ?? "");
+                          data.set("expenseId", invoice.expenseId ?? "");
+                          deleteAction(data);
                         }}
                       >
-                        <input type="hidden" name="invoiceId" value={invoice.invoiceId ?? ""} />
-                        <input type="hidden" name="expenseId" value={invoice.expenseId ?? ""} />
-                        <button type="submit" className="font-semibold text-red-700" disabled={deletePending}>Sil</button>
-                      </form>
+                        {deletePending ? "Siliniyor…" : "Sil"}
+                      </button>
                     </div>
                   </td>
                 </tr>

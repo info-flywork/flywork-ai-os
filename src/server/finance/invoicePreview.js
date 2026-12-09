@@ -4,6 +4,7 @@ import { aiDocumentEnv } from "@/server/finance/documentAi";
 import { analyzeFinanceDocument } from "@/server/finance/readDocument";
 import { queuePendingReview } from "@/server/finance/reviewQueue";
 import { emptyDraft } from "@/server/finance/reviewRules";
+import { dateOnly } from "@/server/dates";
 import { accessTokenFor } from "@/server/google/account";
 import { createGmailApi, listMessageIds } from "@/server/google/gmail";
 
@@ -170,9 +171,15 @@ async function previewItem(db, reading) {
     select: { id: true },
   });
   let duplicateVendorNumber = null;
-  if (reading.fields.vendor && reading.fields.number) {
+  if (reading.fields.vendor && reading.fields.number && reading.fields.issuedOn) {
     const existing = await db.invoice.findUnique({
-      where: { vendorKey_number: { vendorKey: vendorKey(reading.fields.vendor), number: reading.fields.number } },
+      where: {
+        vendorKey_number_issuedOn: {
+          vendorKey: vendorKey(reading.fields.vendor),
+          number: reading.fields.number,
+          issuedOn: dateOnly(reading.fields.issuedOn),
+        },
+      },
       select: { id: true },
     });
     duplicateVendorNumber = Boolean(existing);

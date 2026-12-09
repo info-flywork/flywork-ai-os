@@ -280,7 +280,13 @@ export async function decideInvoiceReview(
     }
     const key = vendorKey(draft.vendor);
     const vendorHit = await db.invoice.findUnique({
-      where: { vendorKey_number: { vendorKey: key, number: draft.number.trim() } },
+      where: {
+        vendorKey_number_issuedOn: {
+          vendorKey: key,
+          number: draft.number.trim(),
+          issuedOn: dateOnly(draft.issuedOn),
+        },
+      },
       select: { id: true },
     });
     const hashHit = await db.invoiceDocument.findFirst({
