@@ -406,6 +406,7 @@ function sellerFromParties(text) {
     const start = match.index ?? 0;
     const prefix = text.slice(Math.max(0, start - 12), start);
     const name = match[1].replace(/\s+/g, " ").trim();
+    if (/\bbill(?:ed)?\s+to\b/i.test(prefix + name)) continue;
     if (/^say[ıi]n\b/i.test(name) || /say[ıi]n\s*$/i.test(prefix)) {
       continue;
     }

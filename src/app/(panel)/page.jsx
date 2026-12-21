@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { redirect } from "next/navigation";
 import {
   CalendarDays,
   CheckCircle2,
@@ -11,7 +10,7 @@ import DashboardRefresh from "@/components/dashboard/DashboardRefresh";
 import EmployeeHome from "@/components/dashboard/EmployeeHome";
 import TaskHome from "@/components/dashboard/TaskHome";
 import EmptyState from "@/components/ui/EmptyState";
-import StatCard from "@/components/ui/StatCard";
+import { Metric as StatCard } from "@/components/dashboard/Overview";
 import StatusBadge from "@/components/ui/StatusBadge";
 import { redirectMealOnlyUser } from "@/server/auth/mealAccess";
 import { requireUser } from "@/server/auth/session";
@@ -71,7 +70,7 @@ export default async function DashboardPage() {
     return (
       <div>
         <DashboardRefresh />
-        {homeResult.ok ? <EmployeeHome home={homeResult.value} alertCount={alertCount} /> : <p>{homeResult.message}</p>}
+        {homeResult.ok ? <EmployeeHome name={user.name} home={homeResult.value} alertCount={alertCount} /> : <p>{homeResult.message}</p>}
       </div>
     );
   }
@@ -97,7 +96,7 @@ export default async function DashboardPage() {
   return (
     <div>
       <DashboardRefresh />
-      {pulse ? <TaskHome pulse={pulse} alertCount={alertCount} /> : <p>{pulseMessage}</p>}
+      {pulse ? <TaskHome name={user.name} pulse={pulse} alertCount={alertCount} /> : <p>{pulseMessage}</p>}
       {user.role === "ADMIN" ? <FinanceOps summary={summary} message={summaryMessage} /> : null}
     </div>
   );
@@ -113,14 +112,17 @@ function FinanceOps({ summary, message }) {
     );
   }
   const company = summary.scope === "company";
+  const monthLabel = new Intl.DateTimeFormat("tr-TR", {
+    month: "long", year: "numeric", timeZone: "UTC",
+  }).format(new Date(`${summary.month}-01T12:00:00Z`));
   const expenseRows = summary.monthlyExpenses.filter((row) => row.count > 0);
   return (
     <section className="mt-8">
       <h2 className="mb-3 text-lg font-semibold">Finans ve Operasyon</h2>
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <div className={`grid gap-4 ${company && summary.invoicesPending !== null ? "md:grid-cols-3" : "sm:grid-cols-2"}`}>
         <StatCard
           href="/harcama"
-          label={`${summary.month} giderleri`}
+          label={`${monthLabel} giderleri`}
           value={
             expenseRows.length === 0 ? (
               "0 kayıt"
@@ -134,7 +136,7 @@ function FinanceOps({ summary, message }) {
               </span>
             )
           }
-          hint="Yalnızca bu ayın onaylı ve ödenen kayıtları"
+          hint="Onaylanan ve ödenen giderler, para birimine göre"
           icon={<Receipt size={18} />}
           tone="green"
         />
@@ -143,7 +145,7 @@ function FinanceOps({ summary, message }) {
             href="/otomasyon/inceleme"
             label="İnceleme bekleyen"
             value={`${summary.invoicesPending} fatura`}
-            hint="Yalnızca bu ay. Ekstreler bu sayıda değildir"
+            hint="Bu ay gelen faturalar, ekstreler hariç"
             icon={<FileText size={18} />}
             tone="blue"
           />
@@ -158,24 +160,8 @@ function FinanceOps({ summary, message }) {
         />
       </div>
 
-      <div className="mt-4 grid grid-cols-1 gap-4 xl:grid-cols-5">
-        <section className="panel-card xl:col-span-2">
-          <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-base font-semibold">{summary.month} giderleri</h3>
-            <Link className="text-sm font-semibold text-[#03624c]" href="/harcama">Detayı gör</Link>
-          </div>
-          {expenseRows.length === 0 ? (
-            <p className="text-3xl font-semibold tracking-tight">0 kayıt</p>
-          ) : (
-            <ul className="space-y-2.5">
-              {expenseRows.map((row) => (
-                <li key={row.currency} className="text-2xl font-semibold tracking-tight">{formatMoney(row.total)} {currencyName(row.currency)}</li>
-              ))}
-            </ul>
-          )}
-          <p className="mt-1 text-sm text-slate-400">Yalnızca bu ay. Para birimleri birbirine çevrilmez.</p>
-        </section>
-        <section className="panel-card xl:col-span-3">
+      <div className={`mt-4 grid items-start gap-4 ${company ? "xl:grid-cols-2" : ""}`}>
+        <section className="panel-card min-w-0">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="flex items-center gap-2 text-base font-semibold"><CalendarDays size={18} /> Bekleyen izinler</h3>
             <Link className="text-sm font-semibold text-[#03624c]" href="/izin">Tümünü gör</Link>
@@ -193,10 +179,9 @@ function FinanceOps({ summary, message }) {
             </ul>
           )}
         </section>
-      </div>
 
       {company ? (
-        <section className="panel-card mt-4">
+        <section className="panel-card min-w-0">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="text-base font-semibold">Yaklaşan yenilemeler</h3>
             <Link className="text-sm font-semibold text-[#03624c]" href="/teknoloji">Tümünü gör</Link>
@@ -226,6 +211,8 @@ function FinanceOps({ summary, message }) {
           </ul>
         </section>
       ) : null}
+
+      </div>
 
       {company && summary.recentRuns ? (
         <section className="panel-card mt-4">

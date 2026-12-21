@@ -1,3 +1,4 @@
+import { INVOICE_ACCOUNT_ID, INVOICE_EMAIL } from "@/server/google/config";
 
 import { dateOnly } from "@/server/dates";
 import { googleConnectionReport } from "@/server/finance/google";
@@ -72,7 +73,7 @@ function waitingInvoice() {
 
 async function scanActorId(db) {
   const account = await db.googleAccount.findUnique({
-    where: { id: "default" },
+    where: { id: INVOICE_ACCOUNT_ID },
     select: { connectedById: true },
   });
   if (account?.connectedById) {
@@ -223,21 +224,21 @@ async function invoiceAlertDue(db) {
 }
 
 export async function runInvoiceScan(db, runtime = {}) {
-  const account = await connectedAccount(db);
+  const account = await db.googleAccount.findUnique({ where: { id: INVOICE_ACCOUNT_ID } });
   const injected = Boolean(runtime.gmail);
-  if (!account || account.status !== "CONNECTED" || (!injected && !googleConnectionReport().credentialsConfigured)) {
+  if (account?.email?.toLowerCase() !== INVOICE_EMAIL || account.status !== "CONNECTED" || (!injected && !googleConnectionReport().credentialsConfigured)) {
     const report = waitingInvoice();
     return {
       state: "WAITING_CONNECTION",
-      summary: `${invoiceSummary(report)} ${disconnectedSummary()}`,
+      summary: `Fatura taraması için Otomasyon sayfasından ${INVOICE_EMAIL} hesabını bağlayın. Posta okunmadı.`,
       report,
     };
   }
   try {
     let gmail = runtime.gmail;
     if (!gmail) {
-      const access = await accessTokenFor(db, runtime.fetchImpl);
-      if (!access) {
+      const access = await accessTokenFor(db, runtime.fetchImpl, undefined, INVOICE_ACCOUNT_ID);
+      if (access?.email?.toLowerCase() !== INVOICE_EMAIL) {
         const report = waitingInvoice();
         return {
           state: "WAITING_CONNECTION",
@@ -258,7 +259,8 @@ export async function runInvoiceScan(db, runtime = {}) {
     const report = await importGmailInvoices(db, gmail, {
       fetchImpl: runtime.fetchImpl,
       commitActorId: await scanActorId(db),
-      since: previous?.lastSuccessAt ?? undefined,
+      since: previous?.lastSuccessAt >= account.connectedAt ? previous.lastSuccessAt : undefined,
+      invoicesOnly: true,
     });
     await saveScanNotice(db, invoiceSummary(report));
     await pushInvoiceScan(db, report);
@@ -277,7 +279,7 @@ export async function runInvoiceScan(db, runtime = {}) {
     }
     if (error instanceof GoogleOAuthError && error.kind === "invalid_grant") {
       await db.googleAccount.update({
-        where: { id: "default" },
+        where: { id: INVOICE_ACCOUNT_ID },
         data: { accessTokenCipher: null, accessTokenExpiresAt: null },
       });
     }

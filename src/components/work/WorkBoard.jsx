@@ -22,7 +22,7 @@ import {
   saveTaskAction,
   setRevisionAction,
   addRevisionItemsAction,
-  setTaskCompletedAction,
+  finishWorkAction,
   setWorkFocusAction,
   seeCardAction,
   toggleCommentReactionAction,
@@ -303,7 +303,6 @@ function TaskDialog({
   viewerAdmin,
   viewerId,
   onClose,
-  onAskRevision,
   onToggleRevision,
   onMoveColumn,
   patchTask,
@@ -518,27 +517,6 @@ function TaskDialog({
       setState({ ok: false, message: DONE_GATE });
       return;
     }
-    const enteringRevision = target === "REVISION" && (!task || task.column !== "REVISION");
-    if (enteringRevision) {
-      if (!viewerAdmin) {
-        setState({ ok: false, message: "Revize maddelerini yönetici girer." });
-        return;
-      }
-      onAskRevision({
-        ...(task ? { id: task.id } : { spaceId }),
-        title,
-        detail,
-        appName: chosenApp || null,
-        column: target,
-        priority,
-        startsOn: startsOn || null,
-        startsAt: startsAt || null,
-        endsAt: endsAt || null,
-        dueOn: dueOn || null,
-        assigneeIds: selected,
-      });
-      return;
-    }
     const payload = {
       ...(task ? { id: task.id } : { spaceId }),
       title,
@@ -656,27 +634,6 @@ function TaskDialog({
     if (nextColumn === "REVIEW" && (task.revisions ?? []).some((item) => !item.done)) {
       setTarget(task.column);
       setState({ ok: false, message: REVIEW_GATE });
-      return;
-    }
-    if (nextColumn === "REVISION" && task.column !== "REVISION") {
-      if (!viewerAdmin) {
-        setTarget(task.column);
-        setState({ ok: false, message: "Revize maddelerini yönetici girer." });
-        return;
-      }
-      onAskRevision({
-        id: task.id,
-        title,
-        detail,
-        appName: chosenApp || null,
-        column: nextColumn,
-        priority,
-        startsOn: startsOn || null,
-        startsAt: startsAt || null,
-        endsAt: endsAt || null,
-        dueOn: dueOn || null,
-        assigneeIds: selected,
-      });
       return;
     }
     setStatusBusy(true);
@@ -971,7 +928,7 @@ function TaskDialog({
               aria-label="Sütun durumu"
             >
               {(task
-                ? COLUMNS.filter((item) => viewerAdmin || item.code !== "DONE" || task.column === "DONE")
+                ? COLUMNS.filter((item) => viewerAdmin || item.code === task.column || !["DONE", "REVISION"].includes(item.code))
                 : COLUMNS.filter((item) => item.code === "POOL" || item.code === "DOING")
               ).map((item) => (
                 <option key={item.code} value={item.code}>{item.name}</option>
@@ -1660,6 +1617,8 @@ function TaskCard({
   spaceLabel,
   onOpen,
   onFocus,
+  onFinish,
+  finishLabel,
   onDragStart,
   onDragEnd,
   onDragOver,
@@ -1732,6 +1691,22 @@ function TaskCard({
                 }}
               >
                 {mine ? <Pause size={13} /> : <Play size={13} className="translate-x-px" />}
+              </button>
+            ) : null}
+            {!done && (mine || pausedMine) ? (
+              <button
+                type="button"
+                data-no-drag
+                title={finishLabel}
+                aria-label={`Bitti · ${finishLabel}`}
+                disabled={focusing}
+                className="inline-flex h-7 items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onFinish();
+                }}
+              >
+                <Check size={13} aria-hidden /> Bitti
               </button>
             ) : null}
             <button
@@ -1847,8 +1822,17 @@ export default function WorkBoard({
   const [editor, setEditor] = useState(null);
   const [message, setMessage] = useState(null);
   const [over, setOver] = useState(null);
-  const [focusing, setFocusing] = useState(false);
-  const [revision, setRevision] = useState(null);
+  const [busyTimers, setBusyTimers] = useState(new Set());
+
+  function markTimerBusy(taskId, busy) {
+    setBusyTimers((current) => {
+      const next = new Set(current);
+      if (busy) next.add(taskId);
+      else next.delete(taskId);
+      return next;
+    });
+  }
+
   const [clearedComments, setClearedComments] = useState({});
   const [query, setQuery] = useState(initialQuery);
   const [assigneeFilter, setAssigneeFilter] = useState(() => (
@@ -1858,7 +1842,8 @@ export default function WorkBoard({
   const [view, setView] = useState(duzen === "liste" ? "list" : "board");
   const [archiving, setArchiving] = useState(false);
   const dragging = useRef(null);
-  const moveLock = useRef(0);
+  const moveQueue = useRef(Promise.resolve());
+  const pendingMoves = useRef(0);
   const assigneeMenuRef = useRef(null);
   const editorRef = useRef(null);
   editorRef.current = editor;
@@ -1867,7 +1852,6 @@ export default function WorkBoard({
   const moved = useRef(false);
   const openedKart = useRef(false);
   const urlSyncReady = useRef(false);
-  const incoming = JSON.stringify(data.tasks);
 
   function boardHref(overrides = {}) {
     return workBoardHref({
@@ -1891,9 +1875,9 @@ export default function WorkBoard({
   }
 
   useEffect(() => {
-    if (moveLock.current > 0) return;
+    if (pendingMoves.current > 0) return;
     setTasks(data.tasks);
-  }, [incoming, data.tasks]);
+  }, [data.tasks]);
 
   useEffect(() => {
     function clearDragFlags() {
@@ -1902,10 +1886,8 @@ export default function WorkBoard({
       setOver(null);
     }
     window.addEventListener("dragend", clearDragFlags);
-    window.addEventListener("mouseup", clearDragFlags);
     return () => {
       window.removeEventListener("dragend", clearDragFlags);
-      window.removeEventListener("mouseup", clearDragFlags);
     };
   }, []);
 
@@ -1956,7 +1938,7 @@ export default function WorkBoard({
 
   useEffect(() => {
     const timer = setInterval(() => {
-      if (dragging.current || moveLock.current > 0 || document.hidden || editorRef.current) return;
+      if (dragging.current || pendingMoves.current > 0 || document.hidden || editorRef.current) return;
       refreshQuiet(router);
     }, 5000);
     return () => clearInterval(timer);
@@ -2011,6 +1993,7 @@ export default function WorkBoard({
         },
       ]);
     }
+    markTimerBusy(taskId, true);
     void setWorkFocusAction(taskId).then((result) => {
       if (!result.ok) {
         setMessage(result.message);
@@ -2019,7 +2002,11 @@ export default function WorkBoard({
         return;
       }
       refreshQuiet(router);
-    });
+    }).catch(() => {
+      setSessionNow(null);
+      setSessionPaused(null);
+      setMessage("Sayaç güncellenemedi.");
+    }).finally(() => markTimerBusy(taskId, false));
   }
 
   const names = new Map(data.people.map((person) => [person.id, person.name]));
@@ -2093,14 +2080,14 @@ export default function WorkBoard({
       setMessage(result.message);
       return;
     }
+    setMessage(null);
     setSpaceName("");
     setAdding(false);
     if (result.id) setSpaceId(result.id);
     refreshQuiet(router);
   }
 
-  async function place(taskId, column, index, items) {
-    if (moveLock.current > 0) return { ok: false, message: "Kart taşıması sürüyor." };
+  async function place(taskId, column, index, finishSession = false) {
     const current = tasks.find((task) => task.id === taskId);
     if (!current) return { ok: false, message: "Kart bulunamadı." };
     if (current.column === column) {
@@ -2123,13 +2110,10 @@ export default function WorkBoard({
       setMessage(DONE_GATE);
       return { ok: false, message: DONE_GATE };
     }
-    if (column !== current.column && column === "REVISION" && !items) {
-      if (data.viewerRole !== "ADMIN") {
-        setMessage("Revize maddelerini yönetici girer.");
-        return { ok: false, message: "Revize maddelerini yönetici girer." };
-      }
-      setRevision({ mode: "move", taskId, index });
-      return { ok: true, pendingRevision: true };
+    if (column === "REVISION" && column !== current.column && data.viewerRole !== "ADMIN") {
+      const message = "Kartı revizeye yalnızca yönetici gönderebilir.";
+      setMessage(message);
+      return { ok: false, message };
     }
     const destination = columnTasks(column).filter((task) => task.id !== taskId);
     const at = Math.max(0, Math.min(index, destination.length));
@@ -2142,35 +2126,35 @@ export default function WorkBoard({
       },
       ...destination.slice(at),
     ];
-    const previous = tasks;
-    const columnChanged = column !== current.column;
-    moveLock.current += 1;
-    setTasks([
-      ...tasks.filter((task) => task.spaceId !== spaceId || (task.column !== column && task.id !== taskId)),
-      ...nextColumn.map((task, order) => ({ ...task, sortOrder: order })),
-    ]);
+    const orderedIds = nextColumn.map((task) => task.id);
+    const positions = new Map(orderedIds.map((id, order) => [id, order]));
+    pendingMoves.current += 1;
+    setMessage(null);
+    setTasks((list) => list.map((task) => {
+      if (!positions.has(task.id)) return task;
+      const sortOrder = positions.get(task.id);
+      if (task.id !== taskId) return { ...task, sortOrder };
+      return { ...task, column, sortOrder, completed: nextColumn[at].completed };
+    }));
+
+    // Render each drop immediately, but persist its order after the prior drop.
+    const save = moveQueue.current.then(() => moveTaskAction({ taskId, column, orderedIds, finishSession }));
+    moveQueue.current = save.catch(() => {});
     try {
-      const result = await moveTaskAction({
-        taskId,
-        column,
-        orderedIds: nextColumn.map((task) => task.id),
-        ...(items ? { items } : {}),
-      });
-      if (!result?.ok) {
-        setTasks(previous);
-        setMessage(result?.message || "Kart taşınamadı.");
-        return result;
-      }
-      moved.current = false;
-      dragging.current = null;
-      if (columnChanged) refreshQuiet(router);
-      return result;
+      const result = await save;
+      if (result?.ok) return result;
+      throw new Error(result?.message || "Kart taşınamadı.");
     } catch (error) {
-      setTasks(previous);
-      setMessage("Kart taşınamadı. Yeniden deneyin.");
-      return { ok: false, message: "Kart taşınamadı. Yeniden deneyin." };
+      // A failed request must not undo later moves or edits to other cards.
+      setTasks((list) => list.map((task) => task.id === taskId && task.column === column && task.sortOrder === at
+        ? { ...task, column: current.column, sortOrder: current.sortOrder, completed: current.completed }
+        : task));
+      const message = error?.message || "Kart taşınamadı. Yeniden deneyin.";
+      setMessage(message);
+      return { ok: false, message };
     } finally {
-      moveLock.current = Math.max(0, moveLock.current - 1);
+      pendingMoves.current -= 1;
+      if (!pendingMoves.current) refreshQuiet(router);
     }
   }
 
@@ -2186,32 +2170,6 @@ export default function WorkBoard({
       setTasks(previous);
       setMessage(result.message);
     }
-  }
-
-  function confirmRevision(items) {
-    if (!revision) return;
-    const current = revision;
-    setRevision(null);
-    if (current.mode === "move") {
-      void place(current.taskId, "REVISION", current.index, items).then((result) => {
-        if (!result?.ok) setRevision(current);
-      });
-      return;
-    }
-    if (current.payload?.id) {
-      patchTask(current.payload.id, (task) => ({
-        ...task,
-        ...current.payload,
-        column: "REVISION",
-        revisions: items.map((body, index) => ({ id: `local-rev-${index}`, body, done: false })),
-        revisionCount: items.length,
-      }));
-    }
-    setEditor(null);
-    void saveTaskAction({ ...current.payload, items }).then((result) => {
-      if (!result.ok) setMessage(result.message);
-      refreshQuiet(router);
-    });
   }
 
   function dropOnColumn(column, targetId) {
@@ -2249,26 +2207,26 @@ export default function WorkBoard({
     refreshQuiet(router);
   }
 
-  async function toggleComplete(task) {
-    if (data.viewerRole !== "ADMIN") {
-      setMessage(DONE_GATE);
-      return;
-    }
-    const done = isDone(task);
-    if (done && task.column === "DONE" && (!task.dueOn || task.assigneeIds.length === 0)) {
-      setMessage(DOING_GATE);
-      return;
-    }
-    const previous = tasks;
-    setTasks(tasks.map((item) => item.id === task.id ? {
-      ...item,
-      completed: !done,
-      column: done && item.column === "DONE" ? "DOING" : item.column,
-    } : item));
-    const result = await setTaskCompletedAction({ id: task.id, completed: !done });
-    if (!result.ok) {
-      setTasks(previous);
-      setMessage(result.message);
+  async function finishCard(task) {
+    const admin = data.viewerRole === "ADMIN";
+    const target = admin ? "DONE" : "REVIEW";
+    markTimerBusy(task.id, true);
+    try {
+      const result = !admin && (task.column === "REVIEW" || !task.assigneeIds.includes(data.viewerId))
+        ? await finishWorkAction(task.id)
+        : await place(task.id, target, 0, true);
+      if (!result?.ok) {
+        setMessage(result?.message || "Çalışma bitirilemedi.");
+        return;
+      }
+      const keep = (item) => item.taskId !== task.id || (!admin && item.userId !== data.viewerId);
+      setSessionNow((list) => (list ?? day.now).filter(keep));
+      setSessionPaused((list) => (list ?? day.paused ?? []).filter(keep));
+      refreshQuiet(router);
+    } catch {
+      setMessage("Çalışma bitirilemedi. Yeniden deneyin.");
+    } finally {
+      markTimerBusy(task.id, false);
     }
   }
 
@@ -2438,7 +2396,12 @@ export default function WorkBoard({
         {message ? <Notice tone="err">{message}</Notice> : null}
       </header>
 
-      {view === "list" ? (
+      {!data.spaces.some((space) => space.id === spaceId) ? (
+        <div className="mx-4 rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center sm:mx-6 lg:mx-8">
+          <h2 className="font-semibold text-slate-900">İlk çalışma alanını oluştur</h2>
+          <p className="mt-2 text-sm text-slate-600">Kart eklemek için yukarıdaki “Alan ekle” düğmesiyle bir çalışma alanı oluştur.</p>
+        </div>
+      ) : view === "list" ? (
         <div className="px-4 pb-4 sm:px-6 lg:px-8">
           <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="grid grid-cols-[minmax(0,1.6fr)_120px_110px_120px_100px] gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500">
@@ -2549,7 +2512,7 @@ export default function WorkBoard({
                       nowIso={data.now}
                       colors={colors}
                       names={names}
-                      focusing={focusing}
+                      focusing={busyTimers.has(task.id)}
                       live={live}
                       mine={mine}
                       pausedMine={pausedMine}
@@ -2563,11 +2526,17 @@ export default function WorkBoard({
                         setEditor({ id: task.id, column: task.column });
                       }}
                       onFocus={() => void chooseFocus(task.id)}
+                      onFinish={() => void finishCard(task)}
+                      finishLabel={data.viewerRole === "ADMIN" ? "Kartı tamamla"
+                        : task.column !== "REVIEW" && task.assigneeIds.includes(data.viewerId)
+                          ? "Çalışmayı bitir ve kontrole gönder" : "Çalışmayı bitir"}
                       onDragStart={(event) => {
                         if (event.target.closest("[data-no-drag]")) {
                           event.preventDefault();
                           return;
                         }
+                        event.dataTransfer.setData("text/plain", task.id);
+                        event.dataTransfer.effectAllowed = "move";
                         dragging.current = task.id;
                         moved.current = true;
                       }}
@@ -2606,7 +2575,7 @@ export default function WorkBoard({
         })}
       </div>
       )}
-      {editor ? (
+      {editor && spaceId ? (
         <TaskDialog
           key={editor.id ?? `new-${editor.column}`}
           task={openTask}
@@ -2619,12 +2588,11 @@ export default function WorkBoard({
           viewerAdmin={data.viewerRole === "ADMIN"}
           viewerId={data.viewerId}
           onClose={() => setEditor(null)}
-          onAskRevision={(payload) => setRevision({ mode: "save", payload })}
           onToggleRevision={(taskId, item) => void toggleRevision(taskId, item)}
           onMoveColumn={async (taskId, column) => {
             const at = columnTasks(column).filter((task) => task.id !== taskId).length;
             const result = await place(taskId, column, at);
-            if (result?.ok && !result.pendingRevision) {
+            if (result?.ok) {
               setEditor((current) => (current?.id === taskId ? { ...current, column } : current));
             }
             return result;
@@ -2634,48 +2602,6 @@ export default function WorkBoard({
           viewerName={viewerName}
         />
       ) : null}
-      {revision ? <RevisionDialog onClose={() => setRevision(null)} onSave={(items) => void confirmRevision(items)} /> : null}
-    </div>
-  );
-}
-
-function RevisionDialog({ onClose, onSave }) {
-  const [rows, setRows] = useState([""]);
-  const [warning, setWarning] = useState("");
-
-  function save() {
-    const items = rows.map((row) => row.trim()).filter(Boolean);
-    if (items.length === 0) {
-      setWarning("En az bir revize maddesi yazın.");
-      return;
-    }
-    onSave(items);
-  }
-
-  return (
-    <div className="fixed inset-0 z-[60] flex items-end justify-center bg-slate-900/40 p-4 sm:items-center" onMouseDown={onClose}>
-      <div role="dialog" aria-modal="true" aria-labelledby="revize-baslik" className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl" onMouseDown={(event) => event.stopPropagation()}>
-        <h2 id="revize-baslik" className="text-lg font-semibold">Revize maddeleri</h2>
-        <p className="mt-1 text-sm text-slate-600">Maddeler kartta işaretlenebilir liste olur. Hepsi işaretlenmeden kart Kontrol Ediliyor sütununa geçemez.</p>
-        {warning ? <div className="mt-3"><Notice tone="err">{warning}</Notice></div> : null}
-        <div className="mt-4 space-y-2">
-          {rows.map((row, index) => (
-            <input
-              key={index}
-              value={row}
-              onChange={(event) => setRows(rows.map((item, itemIndex) => itemIndex === index ? event.target.value : item))}
-              className="field"
-              placeholder={`Madde ${index + 1}`}
-              aria-label={`Revize maddesi ${index + 1}`}
-            />
-          ))}
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button type="button" className="btn-secondary" onClick={() => setRows([...rows, ""])}>Madde ekle</button>
-          <button type="button" className="btn-primary" onClick={save}>Kaydet</button>
-          <button type="button" className="btn-secondary" onClick={onClose}>Vazgeç</button>
-        </div>
-      </div>
     </div>
   );
 }

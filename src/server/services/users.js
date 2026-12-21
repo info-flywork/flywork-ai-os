@@ -1,4 +1,5 @@
 import "server-only";
+import { randomUUID } from "node:crypto";
 import { assertCan } from "@/server/auth/permissions";
 import { hashPassword, verifyPassword } from "@/server/auth/password";
 import { dateOnly } from "@/server/dates";
@@ -212,16 +213,23 @@ export async function createUser(actor, input) {
   const passwordHash = await hashPassword(data.password);
 
   return withDatabase((db) =>
-    db.user.create({
-      data: {
-        email: data.email,
-        name: data.name,
-        role: data.role,
-        mealOnly: data.role === "EMPLOYEE" && data.mealOnly,
-        startedOn: startedOnValue(data.startedOn) ?? null,
-        passwordHash,
-      },
-      select: publicUserSelect,
+    db.$transaction(async (tx) => {
+      // Keep history on the deleted identity, even when its address is reused.
+      await tx.user.updateMany({
+        where: { email: data.email, hidden: true, active: false },
+        data: { email: `deleted-${randomUUID()}@example.invalid` },
+      });
+      return tx.user.create({
+        data: {
+          email: data.email,
+          name: data.name,
+          role: data.role,
+          mealOnly: data.role === "EMPLOYEE" && data.mealOnly,
+          startedOn: startedOnValue(data.startedOn) ?? null,
+          passwordHash,
+        },
+        select: publicUserSelect,
+      });
     }),
   );
 }

@@ -8,7 +8,7 @@ import PasswordForm from "@/components/account/PasswordForm";
 import { panelNav, profileNav } from "@/components/panelNav";
 
 
-function SidebarLink({ item, active, collapsed, rail, chatBadge, onNavigate, onWarm }) {
+function SidebarLink({ item, active, collapsed, rail, onNavigate, onWarm }) {
   return (
     <Link
       href={item.path}
@@ -20,12 +20,12 @@ function SidebarLink({ item, active, collapsed, rail, chatBadge, onNavigate, onW
       onClick={onNavigate}
       className="block"
     >
-      <SidebarLinkBody item={item} active={active} collapsed={collapsed} rail={rail} chatBadge={chatBadge} />
+      <SidebarLinkBody item={item} active={active} collapsed={collapsed} rail={rail} />
     </Link>
   );
 }
 
-function SidebarLinkBody({ item, active, collapsed, rail, chatBadge }) {
+function SidebarLinkBody({ item, active, collapsed, rail }) {
   const { pending } = useLinkStatus();
   const on = active || pending;
   const Icon = item.icon;
@@ -33,14 +33,12 @@ function SidebarLinkBody({ item, active, collapsed, rail, chatBadge }) {
     <span className={`relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium ${collapsed ? "lg:justify-center lg:px-0" : ""} ${on ? "bg-slate-100 text-slate-900" : "text-slate-600 hover:bg-slate-50"}`}>
       <Icon size={18} aria-hidden="true" />
       <span className={`flex-1 ${rail}`}>{item.name}</span>
-      {item.path === "/flywork-chat" ? <span className={rail}>{chatBadge}</span> : null}
     </span>
   );
 }
 
 export default function AppSidebar({
   user,
-  chatBadge = null,
   open = false,
   collapsed = false,
   onNavigate,
@@ -61,7 +59,7 @@ export default function AppSidebar({
   const [message, setMessage] = useState(null);
   const role = user.role === "ADMIN" ? "Yönetici" : "Çalışan";
   const rail = collapsed ? "lg:hidden" : "";
-  const items = panelNav.filter((item) => item.roles.includes(user.role) && (!user.mealOnly || item.path === "/yemek-yonetimi"));
+  const items = panelNav.filter((item) => item.sidebar !== false && item.roles.includes(user.role) && (!user.mealOnly || item.path === "/yemek-yonetimi"));
   const accountItems = profileNav.filter((item) => item.roles.includes(user.role) && !user.mealOnly);
 
   useEffect(() => {
@@ -122,7 +120,6 @@ export default function AppSidebar({
                 active={active}
                 collapsed={collapsed}
                 rail={rail}
-                chatBadge={chatBadge}
                 onWarm={() => router.prefetch(item.path, { kind: "full" })}
                 onNavigate={() => {
                   setAccountOpen(false);

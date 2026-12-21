@@ -1,3 +1,5 @@
+export const INVOICE_ACCOUNT_ID = "invoices";
+export const INVOICE_EMAIL = "info@fly-work.com";
 export const GMAIL_READONLY_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 export const DRIVE_FILE_SCOPE = "https://www.googleapis.com/auth/drive.file";
 export const GOOGLE_OAUTH_SCOPES = [GMAIL_READONLY_SCOPE, DRIVE_FILE_SCOPE] ;

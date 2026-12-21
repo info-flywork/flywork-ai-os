@@ -27,9 +27,9 @@ async function applyWorkColumnOrder(db, column, orderedIds) {
     const slice = orderedIds.slice(offset, offset + WORK_MOVE_CHUNK);
     await db.$transaction(
       slice.map((id, index) =>
-        db.workTask.update({
-          where: { id },
-          data: { column, sortOrder: offset + index },
+        db.workTask.updateMany({
+          where: { id, column },
+          data: { sortOrder: offset + index },
         }),
       ),
     );
@@ -345,12 +345,9 @@ function assertReviewReady(revisions) {
   }
 }
 
-function assertRevisionEntry(actor, items) {
+function assertRevisionEntry(actor) {
   if (actor.role !== "ADMIN") {
-    throw new AppError("Revize maddelerini yönetici girer.", "FORBIDDEN", 403);
-  }
-  if (items.length === 0) {
-    throw new AppError("En az bir revize maddesi yazın.", "VALIDATION", 400);
+    throw new AppError("Kartı revizeye yalnızca yönetici gönderebilir.", "FORBIDDEN", 403);
   }
 }
 
@@ -371,7 +368,9 @@ export async function createWorkSpace(actor, input) {
       throw new AppError("Bu alan zaten var.", "CONFLICT", 409);
     }
     const sortOrder = existing.reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1;
-    return db.workSpace.create({ data: { name, sortOrder }, select: { id: true, name: true } });
+    const created = await db.workSpace.create({ data: { name, sortOrder }, select: { id: true, name: true } });
+    invalidate("work");
+    return created;
   });
 }
 
@@ -420,7 +419,7 @@ export async function saveWorkTask(actor, input) {
           assertReviewReady(current.revisions);
         }
         if (data.column === "REVISION" && current.column !== "REVISION") {
-          assertRevisionEntry(actor, items);
+          assertRevisionEntry(actor);
         }
         if (data.column === "DONE" && current.column !== "DONE") {
           assertManagerCloses(actor);
@@ -463,7 +462,7 @@ export async function saveWorkTask(actor, input) {
       assertDoingReady(data.dueOn, assigneeIds.length);
     }
     if (data.column === "REVISION") {
-      assertRevisionEntry(actor, items);
+      assertRevisionEntry(actor);
     }
     if (data.column === "DONE") {
       assertManagerCloses(actor);
@@ -558,21 +557,35 @@ export async function moveWorkTask(actor, input) {
       assertReviewReady(moving.revisions);
     }
     if (columnChanged && data.column === "REVISION") {
-      assertRevisionEntry(actor, items);
+      assertRevisionEntry(actor);
     }
     if (columnChanged && data.column === "DONE") {
       assertManagerCloses(actor);
     }
     const completed = data.column === "DONE" ? true : current?.column === "DONE" ? false : undefined;
-    if (data.column === "DONE") {
-      await db.workSession.updateMany({
-        where: { taskId: data.taskId, endedAt: null },
-        data: { endedAt: new Date(), done: true },
-      });
+    const finishingReview = data.finishSession && data.column === "REVIEW";
+    if (finishingReview && actor.role !== "ADMIN" && !moving.assignees.some((row) => row.userId === actor.id)) {
+      throw new AppError("Yalnızca sana atanmış kart kontrol için gönderilebilir.", "FORBIDDEN", 403);
     }
+    const sessions = data.column === "DONE" || finishingReview
+      ? await db.workSession.findMany({
+          where: { taskId: data.taskId, endedAt: null, ...(finishingReview ? { userId: actor.id } : {}) },
+          select: { id: true, pausedAt: true },
+        })
+      : [];
     const nextSort = moving.revisions.reduce((max, item) => Math.max(max, item.sortOrder), -1) + 1;
     const at = data.orderedIds.indexOf(data.taskId);
+    const now = new Date();
     await db.$transaction([
+      ...sessions.map((session) => db.workSession.updateMany({
+        where: { id: session.id, endedAt: null },
+        data: {
+          endedAt: now,
+          pausedAt: null,
+          pausedMs: { increment: pauseGapMillis(session.pausedAt, now) },
+          done: true,
+        },
+      })),
       db.workTask.update({
         where: { id: data.taskId },
         data: {
@@ -629,7 +642,7 @@ export async function moveWorkTask(actor, input) {
         }
       }
     }
-  });
+  }).finally(() => invalidate("work"));
 }
 
 async function addRevisionRound(db, taskId, items) {

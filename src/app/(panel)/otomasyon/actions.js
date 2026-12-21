@@ -23,10 +23,9 @@ export async function setJobStateAction(formData) {
 }
 
 export async function disconnectGoogleAction(formData) {
-  void formData;
   try {
     const actor = await requireUser();
-    await disconnectGoogleAccount(actor);
+    await disconnectGoogleAccount(actor, formData.get("purpose") === "invoice");
     revalidatePath("/otomasyon");
   } catch (error) {
     unstable_rethrow(error);

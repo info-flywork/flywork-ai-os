@@ -1,13 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { refreshQuiet } from "@/client/refreshQuiet";
-import { Bell, CalendarClock, CalendarDays, ClipboardCheck, Megaphone, RotateCcw, TriangleAlert, Utensils } from "lucide-react";
-import PageHeader from "@/components/ui/PageHeader";
+import { Bell, CalendarDays, ClipboardCheck, Megaphone, Utensils } from "lucide-react";
+import Overview, { Metric as StatCard } from "@/components/dashboard/Overview";
 import EmptyState from "@/components/ui/EmptyState";
-import StatCard from "@/components/ui/StatCard";
+
 import { sendToReviewAction, setWorkFocusAction } from "@/app/(panel)/is-takibi/actions";
 
 const PRIORITY = {
@@ -16,16 +16,6 @@ const PRIORITY = {
   NORMAL: "P2 — Normal",
   LOW: "P3 — Düşük",
 };
-
-function todayLabel() {
-  return new Intl.DateTimeFormat("tr-TR", {
-    timeZone: "Europe/Istanbul",
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    weekday: "long",
-  }).format(new Date());
-}
 
 function dueLabel(iso) {
   if (!iso) return "Tarih yok";
@@ -38,20 +28,6 @@ function waitLabel(hours) {
   const days = Math.floor(hours / 24);
   const rest = hours % 24;
   return rest ? `${days} gün ${rest} saat` : `${days} gün`;
-}
-
-function NotificationBell({ count }) {
-  const label = count > 0 ? `Bildirimler, ${count} okunmamış` : "Bildirimler";
-  return (
-    <Link href="/bildirimler" aria-label={label} className="relative grid h-10 w-10 place-items-center rounded-full border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50">
-      <Bell size={18} />
-      {count > 0 ? (
-        <span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-[#ff5a5f] px-1.5 py-0.5 text-center text-[11px] font-semibold leading-none text-white">
-          {count}
-        </span>
-      ) : null}
-    </Link>
-  );
 }
 
 function TaskRow({ href, title, meta, aside, tone = "plain" }) {
@@ -69,15 +45,16 @@ function TaskRow({ href, title, meta, aside, tone = "plain" }) {
   );
 }
 
-export default function EmployeeHome({ home, alertCount }) {
+export default function EmployeeHome({ home, alertCount, name }) {
   const router = useRouter();
   const [changing, setChanging] = useState(false);
   const [choice, setChoice] = useState(home.choices[0]?.id ?? "");
   const [note, setNote] = useState(null);
-  const [focus, setFocus] = useState(home.focus);
-  useEffect(() => {
-    setFocus(home.focus);
-  }, [home.focus]);
+  const [selection, setSelection] = useState(null);
+  const focus = selection?.source === home ? selection.value : home.focus;
+  function setFocus(value) {
+    setSelection({ source: home, value });
+  }
   const overdue = home.jobs.filter((task) => task.daysLate > 0);
   const dueToday = home.jobs.filter((task) => task.dueOn === home.today);
   const attentionEmpty = home.attention.revision.length + home.attention.overdue.length + home.attention.soon.length === 0;
@@ -121,52 +98,10 @@ export default function EmployeeHome({ home, alertCount }) {
 
   return (
     <div>
-      <PageHeader
-        title="Ana Sayfa"
-        actions={
-          <div className="flex items-center gap-3">
-            <p className="text-sm text-slate-400">{todayLabel()}</p>
-            <NotificationBell count={alertCount} />
-          </div>
-        }
-      />
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          href="/is-takibi?filtre=geciken"
-          label="Geciken işler"
-          value={overdue.length}
-          hint="Teslim tarihi geçmiş açık kartların"
-          icon={<TriangleAlert size={18} />}
-          tone="red"
-          className="border-red-200"
-          valueClassName="text-red-600"
-        />
-        <StatCard
-          href="/is-takibi?filtre=bugun"
-          label="Bugün teslim"
-          value={dueToday.length}
-          hint="Teslim tarihi bugün olan açık kartların"
-          icon={<CalendarClock size={18} />}
-          tone="orange"
-        />
-        <StatCard
-          href="/is-takibi?filtre=kontrol"
-          label="Kontrolde bekleyen"
-          value={home.review.length}
-          hint="Kontrol Ediliyor sütunundaki kartların"
-          icon={<ClipboardCheck size={18} />}
-          tone="blue"
-        />
-        <StatCard
-          href="/is-takibi?filtre=revize"
-          label="Revizede olan"
-          value={home.attention.revision.length}
-          hint="Revize Ediliyor sütunundaki kartların"
-          icon={<RotateCcw size={18} />}
-          tone="violet"
-        />
-      </div>
+      <Overview name={name} employee alertCount={alertCount} counts={{
+        overdue: overdue.length, dueToday: dueToday.length,
+        review: home.review.length, revision: home.attention.revision.length,
+      }} />
 
       <section className="panel-card mt-4">
         <h2 className="text-base font-semibold">Şu an</h2>

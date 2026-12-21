@@ -101,7 +101,9 @@ export async function importGmailInvoices(
         continue;
       }
       for (const attachment of message.attachments) {
-        const attachmentId = attachment.attachmentId ?? `inline:${attachment.filename}`;
+        const rawId = attachment.attachmentId ?? `inline:${attachment.filename}`;
+        const attachmentId = rawId.length <= 191 ? rawId
+          : attachment.partId ? `part:${attachment.partId}` : `hash:${documentHash(Buffer.from(rawId))}`;
         if (await alreadySeen(db, messageId, attachmentId)) {
           report.skipped += 1;
           continue;
@@ -114,6 +116,7 @@ export async function importGmailInvoices(
           messageId,
           threadId: message.threadId,
           attachmentId,
+          invoicesOnly: options.invoicesOnly,
           fileName: attachment.filename,
           bytes,
         });
@@ -126,7 +129,7 @@ export async function importGmailInvoices(
       report.errors.push("Gmail yanıt vermedi. Bu ileti yeniden denenecek.");
     }
   }
-  if (typeof gmail.readMessageText === "function") {
+  if (!options.invoicesOnly && typeof gmail.readMessageText === "function") {
     const paymentIds = await listMessageIds(gmail, paymentMailboxQuery(), INVOICE_LIMIT);
     for (const messageId of paymentIds) {
       try {
@@ -369,6 +372,7 @@ async function importOne(
     await markOutgoing(db, report, input, preview.fields.vendor ?? "");
     return;
   }
+  if (input.invoicesOnly && ["STATEMENT", "RECEIPT"].includes(preview.kind)) return reject("Fatura dışı belge.");
   if (preview.kind === "STATEMENT") {
     await keepStatement(db, report, input, preview);
     return;
@@ -378,11 +382,15 @@ async function importOne(
     return;
   }
   const reading = await analyze(input.bytes, input.fileName);
-  if (reading.aiState === "FAILED" || reading.aiState === "WAITING_CONNECTION") {
+  // A readable, numbered invoice can enter manual review without vision.
+  const textOnlyInvoice = input.invoicesOnly && reading.aiState === "WAITING_CONNECTION"
+    && reading.textLayer === "READABLE" && reading.kind === "INVOICE" && Boolean(reading.fields?.number);
+  if (reading.aiState === "FAILED" || (reading.aiState === "WAITING_CONNECTION" && !textOnlyInvoice)) {
     report.retryable += 1;
     report.errors.push("Görsel analiz tamamlanamadı. Belge kaybedilmeden yeniden denenecek.");
     return;
   }
+  if (input.invoicesOnly && reading.kind !== "INVOICE") return reject("Fatura olarak doğrulanamadı.");
   if (reading.kind === "STATEMENT") {
     await keepStatement(db, report, input, reading);
     return;
@@ -451,7 +459,7 @@ async function importOne(
   const savedDraft = { ...draft };
   const missingFields = stringList(stored.missingFields);
   const uncertainFields = stringList(stored.uncertainFields);
-  if (commitActorId && matchesAutoApprove(autoRule, savedDraft, missingFields, uncertainFields)) {
+  if (!textOnlyInvoice && commitActorId && matchesAutoApprove(autoRule, savedDraft, missingFields, uncertainFields)) {
     const committed = await commitReadyReview(db, stored.id, commitActorId, "AUTO_APPROVE");
     if (committed === "approved" || committed === "drive-failed") {
       report.processed.push({

@@ -33,7 +33,6 @@ function NavProgress() {
 
 export default function PanelFrame({
   user,
-  chatBadge = null,
   children,
 }
 
@@ -65,7 +64,6 @@ export default function PanelFrame({
       ) : null}
       <AppSidebar
         user={user}
-        chatBadge={chatBadge}
         open={open}
         collapsed={collapsed}
         onNavigate={() => setOpen(false)}

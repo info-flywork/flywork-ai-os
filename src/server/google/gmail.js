@@ -179,7 +179,7 @@ function collectPdfs(parts, out) {
     const filename = (part.filename ?? "").slice(0, 120);
     if (filename.toLowerCase().endsWith(".pdf")) {
       if (part.body?.attachmentId) {
-        out.push({ filename, attachmentId: part.body.attachmentId });
+        out.push({ filename, attachmentId: part.body.attachmentId, partId: part.partId });
       } else if (part.body?.data) {
         out.push({
           filename,

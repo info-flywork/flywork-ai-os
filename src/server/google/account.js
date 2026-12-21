@@ -1,7 +1,8 @@
+import { AppError } from "@/server/errors";
 
 import { stringList } from "@/server/jsonList";
 import { openSecret, sealSecret } from "@/server/google/cipher";
-import { googleEnv, grantedScopesCover } from "@/server/google/config";
+import { INVOICE_ACCOUNT_ID, INVOICE_EMAIL, GMAIL_READONLY_SCOPE, googleEnv, grantedScopesCover } from "@/server/google/config";
 import { createGmailApi } from "@/server/google/gmail";
 import {
   exchangeAuthorizationCode,
@@ -24,9 +25,9 @@ const SKEW_MS = 60_000;
 
 
 
-export async function readGoogleLink(db) {
+export async function readGoogleLink(db, accountId = ACCOUNT_ID) {
   const env = googleEnv();
-  const account = await db.googleAccount.findUnique({ where: { id: ACCOUNT_ID } });
+  const account = await db.googleAccount.findUnique({ where: { id: accountId } });
   if (!env.configured) {
     return {
       configured: false,
@@ -78,21 +79,28 @@ export async function connectFromAuthorizationCode(
   config,
 ) {
   const tokens = await exchangeAuthorizationCode(input.code, fetchImpl, config);
-  if (!grantedScopesCover(tokens.scope)) {
+  const accountId = input.invoice ? INVOICE_ACCOUNT_ID : ACCOUNT_ID;
+  if (input.invoice && !tokens.scope.split(/\s+/).includes(GMAIL_READONLY_SCOPE)) {
+    throw new GoogleOAuthError("exchange", "Gmail okuma izni gerekli.");
+  }
+  if (!input.invoice && !grantedScopesCover(tokens.scope)) {
     throw new GoogleOAuthError(
       "exchange",
       "Google eksik izin verdi. Gmail okuma ve Drive dosya izni olmadan bağlantı kaydedilmedi.",
     );
   }
   const profile = await createGmailApi(tokens.accessToken, fetchImpl).profile();
+  if (input.invoice && profile.emailAddress.toLowerCase() !== INVOICE_EMAIL) {
+    throw new AppError("Fatura hesabı eşleşmedi.", "WRONG_MAILBOX", 400);
+  }
   const refreshToken = tokens.refreshToken;
   if (!refreshToken) {
     throw new GoogleOAuthError("exchange", "Google yenileme anahtarı vermedi. Bağlantı kaydedilmedi.");
   }
   await db.googleAccount.upsert({
-    where: { id: ACCOUNT_ID },
+    where: { id: accountId },
     create: {
-      id: ACCOUNT_ID,
+      id: accountId,
       email: profile.emailAddress,
       scopes: tokens.scope.split(/\s+/).filter(Boolean),
       refreshTokenCipher: sealSecret(refreshToken),
@@ -103,6 +111,7 @@ export async function connectFromAuthorizationCode(
       connectedById: input.connectedById,
     },
     update: {
+      connectedAt: new Date(),
       email: profile.emailAddress,
       scopes: tokens.scope.split(/\s+/).filter(Boolean),
       refreshTokenCipher: sealSecret(refreshToken),
@@ -120,19 +129,21 @@ export async function accessTokenFor(
   db,
   fetchImpl = fetch,
   config = googleEnv(),
+  accountId = ACCOUNT_ID,
 ) {
   const env = config;
   if (!env.configured) {
     return null;
   }
-  const account = await db.googleAccount.findUnique({ where: { id: ACCOUNT_ID } });
+  const account = await db.googleAccount.findUnique({ where: { id: accountId } });
   if (!account || account.status !== "CONNECTED") {
     return null;
   }
+  if (accountId === INVOICE_ACCOUNT_ID && account.email.toLowerCase() !== INVOICE_EMAIL) return null;
   const refreshToken = openSecret(account.refreshTokenCipher);
   if (!refreshToken) {
     await db.googleAccount.update({
-      where: { id: ACCOUNT_ID },
+      where: { id: accountId },
       data: {
         status: "ERROR",
         lastError: "Kayıtlı Google anahtarı okunamadı. Hesabı yeniden bağlayın.",
@@ -155,7 +166,7 @@ export async function accessTokenFor(
   try {
     const refreshed = await refreshAccessToken(refreshToken, fetchImpl, env);
     await db.googleAccount.update({
-      where: { id: ACCOUNT_ID },
+      where: { id: accountId },
       data: {
         accessTokenCipher: sealSecret(refreshed.accessToken),
         accessTokenExpiresAt: new Date(Date.now() + refreshed.expiresIn * 1000),
@@ -168,7 +179,7 @@ export async function accessTokenFor(
   } catch (error) {
     if (error instanceof GoogleOAuthError && error.kind === "invalid_grant") {
       await db.googleAccount.update({
-        where: { id: ACCOUNT_ID },
+        where: { id: accountId },
         data: {
           status: "ERROR",
           lastError: "Google erişimi yenilenemedi. Hesabı yeniden bağlayın.",
@@ -183,15 +194,16 @@ export async function accessTokenFor(
   }
 }
 
-export async function disconnectGoogle(db, fetchImpl = fetch) {
-  const account = await db.googleAccount.findUnique({ where: { id: ACCOUNT_ID } });
+export async function disconnectGoogle(db, fetchImpl = fetch, accountId = ACCOUNT_ID) {
+  const account = await db.googleAccount.findUnique({ where: { id: accountId } });
   if (!account) {
     return false;
   }
+  if (accountId === INVOICE_ACCOUNT_ID && account.email.toLowerCase() !== INVOICE_EMAIL) return null;
   const refreshToken = openSecret(account.refreshTokenCipher);
   if (refreshToken) {
     await revokeRefreshToken(refreshToken, fetchImpl);
   }
-  await db.googleAccount.delete({ where: { id: ACCOUNT_ID } });
+  await db.googleAccount.delete({ where: { id: accountId } });
   return true;
 }

@@ -1,4 +1,6 @@
 import "server-only";
+import { INVOICE_ACCOUNT_ID, INVOICE_EMAIL } from "@/server/google/config";
+
 import { randomBytes } from "node:crypto";
 import { assertCan } from "@/server/auth/permissions";
 import { connectionReport } from "@/server/automation/connections";
@@ -19,8 +21,9 @@ export async function getAutomationPage(actor) {
   assertCan(actor, "automation:read");
   return withDatabase(async (db) => {
     await ensureAutomationJobs(db, new Date());
-    const [link, telegramLink, jobs, runs, notices, actions, statementCount, reviews] = await Promise.all([
+    const [link, invoiceLink, telegramLink, jobs, runs, notices, actions, statementCount, reviews] = await Promise.all([
       readGoogleLink(db),
+      readGoogleLink(db, INVOICE_ACCOUNT_ID),
       db.telegramLink.findUnique({
         where: { userId: actor.id },
         select: { revokedAt: true },
@@ -57,6 +60,7 @@ export async function getAutomationPage(actor) {
     return {
       startCommand: "npm run automation:worker",
       google: googleConnectionReport(link),
+      invoiceConnected: invoiceLink.connected && invoiceLink.email?.toLowerCase() === INVOICE_EMAIL,
       connections: connectionReport(link),
       jobs: jobs.map((job) => ({
         id: job.id,

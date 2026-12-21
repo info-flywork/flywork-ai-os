@@ -1,4 +1,5 @@
 import { setJobStateAction, setJobScheduleAction, decideAgentActionAction, disconnectGoogleAction, previewInvoiceReaderAction, runGoogleJobAction } from "@/app/(panel)/otomasyon/actions";
+import { INVOICE_EMAIL } from "@/server/google/config";
 import Link from "next/link";
 import TelegramPairing from "@/components/automation/TelegramPairing";
 import Notice from "@/components/Notice";
@@ -22,6 +23,8 @@ const STATE_LABELS = {
 const WEEKDAYS = ["", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
 
 const GOOGLE_MESSAGES = {
+  fatura: "Fatura posta kutusu bağlandı.",
+  hesap: `Faturalar için ${INVOICE_EMAIL} hesabını seçin. Bağlantı kaydedilmedi.`,
   baglandi: "Google hesabı bağlandı. Gmail salt okunur ve Drive dosya izni kaydedildi.",
   red: "Google bağlantısı iptal edildi. Posta okunmadı.",
   durum: "Bağlantı doğrulanamadı. Yeniden deneyin. Posta okunmadı.",
@@ -125,7 +128,7 @@ export default async function OtomasyonPage({
         <p className="mt-2 font-mono">{data.startCommand}</p>
         <p className="mt-2">Saat dilimi Europe/Istanbul. Worker kapanırsa görev kayıtları veritabanında kalır. Yeniden açılınca zamanı gelmiş tek pencereyi bir kez çalıştırır.</p>
       </section>
-      {googleMessage ? <Notice tone={query.google === "baglandi" ? "ok" : "err"}>{googleMessage}</Notice> : null}
+      {googleMessage ? <Notice tone={["baglandi", "fatura"].includes(query.google) ? "ok" : "err"}>{googleMessage}</Notice> : null}
       {typeof query.tarama === "string" && SCAN_MESSAGES[query.tarama] ? <Notice tone="err">{SCAN_MESSAGES[query.tarama]}</Notice> : null}
       {typeof query.saat === "string" && SCHEDULE_MESSAGES[query.saat] ? <Notice tone="err">{SCHEDULE_MESSAGES[query.saat]}</Notice> : null}
       <section className={`panel-card text-sm ${google.connected ? "border-[#03624c]/30" : "border-amber-200 bg-amber-50"}`}>
@@ -159,6 +162,18 @@ export default async function OtomasyonPage({
             </form>
           ) : null}
         </div>
+      </section>
+      <section className="panel-card text-sm">
+        <h2 className="section-title">Fatura posta kutusu</h2>
+        <p className="mb-3">{INVOICE_EMAIL} · {data.invoiceConnected ? "Bağlı" : "Bağlantı bekleniyor"}. Fatura taraması yalnızca bu hesabı okur.</p>
+        {data.invoiceConnected ? (
+          <form action={disconnectGoogleAction}>
+            <input type="hidden" name="purpose" value="invoice" />
+            <button className="btn-secondary">Fatura bağlantısını kes</button>
+          </form>
+        ) : google.credentialsConfigured ? (
+          <a href="/api/google/oauth/start?purpose=invoice" className="underline">Fatura hesabını bağla</a>
+        ) : <p>Önce yukarıdaki Google ayarlarını tamamlayın.</p>}
       </section>
       <section className="panel-card text-sm">
         <h2 className="section-title">Telegram</h2>

@@ -17,7 +17,7 @@ export async function GET(request) {
   }
   try {
     assertCan(user, "automation:write");
-    const { url, state } = prepareGoogleConnect(user);
+    const { url, state } = prepareGoogleConnect(user, new URL(request.url).searchParams.get("purpose") === "invoice");
     const response = NextResponse.redirect(url);
     response.cookies.set(STATE_COOKIE, state, {
       httpOnly: true,

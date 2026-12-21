@@ -353,7 +353,7 @@ export default function FlyworkInvoices({
         </div>
         {scanPending ? (
           <p role="status" className="mt-3 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-700">
-            Tarama başladı. Gmail kontrol ediliyor. Bitince sonuç burada görünecek.
+            Tarama başladı. info@fly-work.com kontrol ediliyor. Bitince sonuç burada görünecek.
           </p>
         ) : scanState ? (
           <div className="mt-3">

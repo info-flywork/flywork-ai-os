@@ -42,9 +42,12 @@ export async function GET(request) {
     return panelRedirect(request, "durum");
   }
   try {
-    await finishGoogleConnect(user, code);
+    const invoice = state.startsWith("invoice.");
+    await finishGoogleConnect(user, code, invoice);
+    if (invoice) return panelRedirect(request, "fatura");
     return panelRedirect(request, "baglandi");
-  } catch {
+  } catch (error) {
+    if (error?.code === "WRONG_MAILBOX") return panelRedirect(request, "hesap");
     return panelRedirect(request, "hata");
   }
 }

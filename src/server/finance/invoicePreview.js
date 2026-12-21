@@ -5,6 +5,7 @@ import { analyzeFinanceDocument } from "@/server/finance/readDocument";
 import { queuePendingReview } from "@/server/finance/reviewQueue";
 import { emptyDraft } from "@/server/finance/reviewRules";
 import { dateOnly } from "@/server/dates";
+import { INVOICE_ACCOUNT_ID, INVOICE_EMAIL } from "@/server/google/config";
 import { accessTokenFor } from "@/server/google/account";
 import { createGmailApi, listMessageIds } from "@/server/google/gmail";
 
@@ -79,8 +80,8 @@ export async function runControlledInvoicePreview(db) {
     invoiceCountUnchanged: true,
     expenseCountUnchanged: true,
   };
-  const access = await accessTokenFor(db);
-  if (!access) {
+  const access = await accessTokenFor(db, fetch, undefined, INVOICE_ACCOUNT_ID);
+  if (access?.email?.toLowerCase() !== INVOICE_EMAIL) {
     return finish(db, base, beforeInvoices, beforeExpenses);
   }
   const gmail = createGmailApi(access.token);

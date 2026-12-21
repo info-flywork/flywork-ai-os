@@ -36,3 +36,9 @@ describe("fatura yönü ve tarama penceresi", () => {
     expect(text).toContain("Giden fatura 1");
   });
 });
+
+it("Bill to satırındaki alıcıyı satıcı olarak işaretlemez", async () => {
+  const { readFinanceDocument } = await import("@/server/finance/readDocument");
+  const pdf = Buffer.from("%PDF-1.4\n(Invoice Number: INV12345)\n(example.com Bill to FLYWORK VENTURES YAZILIM ANONİM ŞİRKETİ)\n%%EOF");
+  expect(readFinanceDocument(pdf, "invoice.pdf").fields.vendor).toBeUndefined();
+});

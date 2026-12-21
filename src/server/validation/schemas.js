@@ -463,7 +463,7 @@ export const workSpaceSchema = z.object({
 
 export const workTaskSchema = z.object({
   id: z.string().min(1).optional(),
-  spaceId: z.string().min(1).optional(),
+  spaceId: z.string().trim().min(1, "Kart eklemek için önce bir çalışma alanı seçin.").optional(),
   title: z.string().trim().min(2, "Kart başlığı en az 2 karakter olmalı.").max(160),
   detail: z.string().trim().max(2000).optional(),
   appName: z.string().trim().min(2, "Uygulama adı en az 2 karakter olmalı.").max(80).nullable().optional(),
@@ -523,6 +523,7 @@ export const feedbackReviewSchema = z.object({
 });
 
 export const moveWorkTaskSchema = z.object({
+  finishSession: z.boolean().optional(),
   taskId: z.string().min(1),
   column: workColumn,
   orderedIds: z.array(z.string().min(1)).min(1).max(300),
