@@ -112,6 +112,7 @@ export function orderWindow(clock, schedule) {
 
 export function managerMayEditClosedDay(targetDate, now, schedule) {
   const clock = istanbulClock(now);
+  if (targetDate < clock.date) return true;
   const closes = minutesOfDay(schedule.closesAt);
   return targetDate === clock.date
     && !publicHoliday(targetDate)

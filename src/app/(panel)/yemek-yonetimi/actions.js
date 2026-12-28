@@ -377,3 +377,16 @@ export async function orderStatusAction(
     return finish(error);
   }
 }
+
+export async function deleteMealDaySpendAction(_previous, formData) {
+  try {
+    const user = await requireUser();
+    const { deleteMealDaySpend } = await import("@/server/services/meals");
+    await deleteMealDaySpend(user, formData.get("date"));
+    revalidatePath("/yemek-yonetimi");
+    revalidatePath("/");
+    return { ok: true, message: "Günün yemek siparişleri silindi." };
+  } catch (error) {
+    return finish(error);
+  }
+}

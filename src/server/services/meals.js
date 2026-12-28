@@ -1651,3 +1651,26 @@ export async function getMealSpendReport(actor, year) {
     return { year, months };
   }));
 }
+
+export async function deleteMealDaySpend(actor, date) {
+  assertCan(actor, "mealOrder:updateStatus");
+  if (typeof date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      !Number.isFinite(new Date(date).getTime()) || new Date(date).toISOString().slice(0, 10) !== date) {
+    throw new AppError("Geçerli bir tarih seçin.", "VALIDATION", 400);
+  }
+  const result = await withDatabase((db) => db.$transaction(async (tx) => {
+    const menu = await tx.mealMenu.findUnique({ where: { date: dateOnly(date) } });
+    if (!menu) throw new AppError("Yemek günü bulunamadı.", "NOT_FOUND", 404);
+    const orders = await tx.mealOrder.findMany({ where: { menuId: menu.id, absent: false } });
+    const guests = await tx.mealGuestOrder.findMany({ where: { menuId: menu.id } });
+    await tx.mealOrderAudit.create({
+      data: { actorId: actor.id, action: "DELETE_DAY_SPEND", subjectName: date,
+        changes: { date, orderIds: orders.map((order) => order.id), guestOrderIds: guests.map((order) => order.id) } },
+    });
+    await tx.mealOrder.deleteMany({ where: { id: { in: orders.map((order) => order.id) } } });
+    await tx.mealGuestOrder.deleteMany({ where: { id: { in: guests.map((order) => order.id) } } });
+    return { count: orders.length + guests.length };
+  }));
+  invalidate("meal");
+  return result;
+}

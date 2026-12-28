@@ -1,4 +1,25 @@
 "use client";
+import Link from "next/link";
+import { useQuietAction } from "@/client/refreshQuiet";
+import { deleteMealDaySpendAction } from "@/app/(panel)/yemek-yonetimi/actions";
+import Notice from "@/components/Notice";
+
+function DayActions({ date }) {
+  const [state, action, pending] = useQuietAction(deleteMealDaySpendAction, null);
+  return <div className="mt-3 border-t border-slate-100 pt-3">
+    <div className="flex flex-wrap gap-2">
+      <Link className="btn-secondary" href={`/yemek-yonetimi?sekme=bugun&tarih=${date}`}>Düzenle</Link>
+      <form action={action} onSubmit={(event) => {
+        if (!window.confirm("Bu günün çalışan ve misafir yemek siparişleri silinecek. Günlük ve aylık toplamlar değişecek. Devam edilsin mi?")) event.preventDefault();
+      }}>
+        <input type="hidden" name="date" value={date} />
+        <button type="submit" disabled={pending} className="btn-secondary text-red-700">{pending ? "Siliniyor…" : "Sil"}</button>
+      </form>
+    </div>
+    {state && <Notice tone={state.ok ? "ok" : "err"}>{state.message}</Notice>}
+  </div>;
+}
+
 
 const MONTHS = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 
@@ -56,7 +77,7 @@ export function DailySpend({ days, embedded = false }) {
     <section className="space-y-3">
       {embedded ? null : <h2 className="section-title">Günlük Yemek Giderleri</h2>}
       {visible.length === 0 ? <p className="panel-card text-sm text-slate-600">Kayıtlı yemek günü yok.</p> : visible.map((day) => (
-        <details key={day.date} className="rounded-2xl border border-slate-200 bg-white px-4 py-3">
+        <article key={day.date} className="rounded-2xl border border-slate-200 bg-white px-4 py-3"><details>
           <summary className="flex cursor-pointer items-center justify-between gap-4">
             <span>
               <span className="block font-semibold">{formatDate(day.date)} — {day.weekdayLabel}</span>
@@ -70,7 +91,7 @@ export function DailySpend({ days, embedded = false }) {
             <p>Ofiste olmayanlar: {day.absent.length > 0 ? day.absent.join(", ") : "yok"}</p>
             <p>Günlük toplam: {day.missing ? "Toplam hesaplanamıyor" : day.totalLabel}</p>
           </div>
-        </details>
+        </details><DayActions date={day.date} /></article>
       ))}
     </section>
   );
