@@ -47,7 +47,7 @@ function monthLabel(month) {
 function CurrencyCard({ label, rows }) {
   const lines = withAllCurrencies(rows);
   return (
-    <article className="panel-card min-w-0">
+    <article className={`panel-card min-w-0 currency-summary ${label === "Toplam harcama" ? "currency-total" : ""}`}>
       <p className="text-sm text-slate-500">{label}</p>
       <ul className="mt-3 space-y-1">
         {lines.map((row, index) => (
@@ -304,14 +304,6 @@ export default function FlyworkInvoices({
 
   return (
     <div className="space-y-6">
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <p className="text-xs font-semibold tracking-[0.14em] text-slate-400">FLYWORK / ÇALIŞMA ALANI</p>
-          <h1 className="page-title mt-2">Flywork Faturaları</h1>
-        </div>
-        <p className="shrink-0 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600">{todayLabel}</p>
-      </header>
-
       <section>
         <h2 className="section-title">Bu ay kart bazında</h2>
         <p className="mb-3 text-sm text-slate-500">{monthLabel(month)} · Flywork harcamaları</p>
@@ -324,7 +316,7 @@ export default function FlyworkInvoices({
         </div>
       </section>
 
-      <section className="panel-card w-fit max-w-full" style={{ padding: "0.7rem 0.85rem" }}>
+      <section className="panel-card invoice-toolbar">
         <div className="flex flex-wrap items-end gap-2">
           <form method="get" action="/harcama" className="flex flex-wrap items-end gap-2">
             <input type="hidden" name="sekme" value="flywork" />
@@ -362,7 +354,7 @@ export default function FlyworkInvoices({
         ) : null}
       </section>
 
-      <ManualChargeForm month={month} people={people} />
+      <details className="invoice-entry"><summary>Yeni harcama kaydı <span>Manuel harcama ekle</span></summary><ManualChargeForm month={month} people={people} /></details>
 
       <form action={action} className="panel-card">
         <h2 className="section-title">Fatura ekle</h2>

@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { usePathname } from "next/navigation";
-import { Menu } from "lucide-react";
+import Link from "next/link";
+import { panelNav, profileNav } from "@/components/panelNav";
+import { Menu, Bell, ChevronRight } from "lucide-react";
+import WorkspaceIntro from "@/components/WorkspaceIntro";
 import AppSidebar from "@/components/AppSidebar";
 
 function NavProgress() {
@@ -39,6 +42,9 @@ export default function PanelFrame({
 
 
 ) {
+  const pathname = usePathname();
+  const redesigned = !pathname.startsWith("/yemek-yonetimi");
+  const current = [...panelNav, ...profileNav].find((item) => item.path === pathname || (item.path !== "/" && pathname.startsWith(item.path + "/")));
   const [open, setOpen] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
 
@@ -52,7 +58,7 @@ export default function PanelFrame({
   }
 
   return (
-    <div className={`min-h-screen bg-[#f5f7fb] transition-[grid-template-columns] duration-200 lg:grid ${collapsed ? "lg:grid-cols-[72px_minmax(0,1fr)]" : "lg:grid-cols-[248px_minmax(0,1fr)]"}`}>
+    <div className={`${redesigned ? "panel-redesign" : ""} min-h-screen bg-[#f5f7fb] transition-[grid-template-columns] duration-200 lg:grid ${collapsed ? "lg:grid-cols-[72px_minmax(0,1fr)]" : "lg:grid-cols-[248px_minmax(0,1fr)]"}`}>
       <NavProgress />
       {open ? (
         <button
@@ -73,7 +79,11 @@ export default function PanelFrame({
         <button type="button" className="btn-secondary fixed left-3 top-3 z-20 lg:hidden" onClick={() => setOpen(true)} aria-label="Menü">
           <Menu size={18} />
         </button>
-        <main className="px-4 py-4 sm:px-6 lg:px-8">{children}</main>
+        {redesigned && <header className="workspace-toolbar">
+          <div className="workspace-breadcrumb"><span>Flywork</span><ChevronRight size={14} /><strong>{current?.name ?? "Çalışma alanı"}</strong></div>
+          <div className="workspace-tools"><span className="workspace-person">{user.name}</span><Link href="/bildirimler" aria-label="Bildirimler" className="workspace-notifications"><Bell size={18} /></Link></div>
+        </header>}
+        <main className="px-4 py-4 sm:px-6 lg:px-8">{redesigned && <WorkspaceIntro />}<div className={redesigned ? "workspace-content" : undefined}>{children}</div></main>
       </div>
     </div>
   );

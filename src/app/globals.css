@@ -172,3 +172,77 @@
     padding: 1.25rem;
   }
 }
+
+/* The meal workspace retains its existing visual design. */
+.panel-redesign {
+  background: #f3f5f4;
+  --color-brand: #075c49;
+}
+.panel-redesign .sidebar-shell { background: #fcfdfc; border-color: #dde5e0; }
+.workspace-toolbar {
+  height: 72px; padding: 0 32px; display: flex; align-items: center;
+  justify-content: space-between; gap: 16px; border-bottom: 1px solid #dde5e0;
+  background: #ffffffed;
+}
+.workspace-breadcrumb, .workspace-tools { display: flex; align-items: center; gap: 14px; font-size: 13px; }
+.workspace-breadcrumb { color: #7a8982; }
+.workspace-breadcrumb strong { color: #263e34; font-weight: 600; }
+.workspace-person { color: #52655b; font-size: 12px; }
+.workspace-notifications { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid #e1e8e3; border-radius: 12px; color: #365b49; }
+.workspace-notifications:hover { background: #eaf3ed; }
+.panel-redesign main { max-width: 1680px; margin: 0 auto; padding-top: 32px; padding-bottom: 64px; }
+.panel-redesign .page-title { font-size: clamp(25px, 2.3vw, 36px); line-height: 1.2; letter-spacing: -.035em; font-weight: 700; color: #172f24; }
+.panel-redesign .page-lead { color: #66796e; line-height: 1.7; margin-top: 10px; }
+.panel-redesign .section-title { color: #243d30; letter-spacing: -.015em; font-weight: 650; }
+.panel-redesign .panel-card { border-radius: 16px; border-color: #dfe7e1; box-shadow: 0 2px 5px #213d2910; padding: 24px; }
+.panel-redesign .panel-card .panel-card { box-shadow: none; background: #f9fbf9; padding: 18px; }
+.panel-redesign .field { border-color: #d6e1d9; border-radius: 9px; min-height: 42px; background: #fff; transition: border-color .15s, box-shadow .15s; }
+.panel-redesign .field:focus { border-color: #2a7c5c; box-shadow: 0 0 0 3px #2a7c5c18; }
+.panel-redesign :is(.btn, .btn-primary, .btn-secondary) { border-radius: 9px; min-height: 40px; gap: 8px; transition: background .15s, box-shadow .15s; }
+.panel-redesign .btn-primary { background: #075c49; box-shadow: 0 2px 3px #073a2514; }
+.panel-redesign .btn-primary:hover { background: #064936; }
+.panel-redesign .btn-secondary { border-color: #d6e1d9; color: #355443; }
+.panel-redesign .btn-secondary:hover { background: #edf4ef; }
+.panel-redesign .data-table th { background: #f3f7f4; color: #587060; font-size: 11px; letter-spacing: .045em; padding: 14px 16px; border-color: #dfe8e2; }
+.panel-redesign .data-table td { padding: 16px; border-color: #edf1ee; line-height: 1.55; }
+.panel-redesign .data-table tbody tr:hover { background: #f7faf8; }
+.panel-redesign .data-table { font-variant-numeric: tabular-nums; }
+.panel-redesign :is(a, button, input, select, textarea):focus-visible { outline: 2px solid #268365; outline-offset: 3px; }
+.panel-redesign main :is(h1, h2, h3) { text-wrap: balance; }
+@media (max-width: 1023px) {
+  .workspace-toolbar { padding-left: 68px; padding-right: 20px; height: 64px; }
+}
+@media (max-width: 640px) {
+  .workspace-person, .workspace-breadcrumb > span, .workspace-breadcrumb > svg { display: none; }
+  .panel-redesign main { padding-top: 22px; }
+  .panel-redesign .panel-card { padding: 18px; border-radius: 13px; }
+  .workspace-breadcrumb { font-size: 12px; }
+}
+
+.workspace-intro { display: flex; align-items: center; gap: 24px; padding: 30px 0 36px; border-bottom: 1px solid #d9e2dd; margin-bottom: 30px; }
+.workspace-intro-icon { display: grid; place-items: center; flex-shrink: 0; width: 76px; height: 76px; background: #183d31; border-radius: 22px; color: #bde3cc; }
+.workspace-eyebrow { font-size: 10px; letter-spacing: .18em; font-weight: 700; color: #698273; margin-bottom: 9px; }
+.workspace-intro h1 { font-size: clamp(26px, 3vw, 40px); line-height: 1.15; letter-spacing: -.045em; font-weight: 650; color: #18382b; }
+.workspace-description { margin-top: 12px; color: #667a6d; font-size: 14px; max-width: 650px; line-height: 1.6; }
+.panel-redesign .workspace-content .page-title { display: none; }
+.panel-redesign .workspace-content header:has(> .page-title):not(:has(button, a, p, form)) { display: none; }
+.panel-redesign .currency-summary { border-top: 3px solid #86aa94; padding: 24px; min-height: 165px; }
+.panel-redesign .currency-total { background: #173f30; border-color: #173f30; }
+.panel-redesign .currency-total :is(p, li, span) { color: #e3f3e8; }
+.panel-redesign .invoice-toolbar { width: 100%; border-left: 4px solid #2b7657; }
+.invoice-toolbar > div:first-child { gap: 12px; }
+.invoice-toolbar form:last-child { margin-left: auto; }
+.invoice-entry { border: 1px solid #d6e2da; border-radius: 14px; background: white; }
+.invoice-entry summary { cursor: pointer; padding: 20px 24px; font-weight: 650; color: #284e38; }
+.invoice-entry summary span { float: right; font-size: 12px; font-weight: 400; color: #687e70; }
+.panel-redesign .invoice-entry .panel-card { border: 0; box-shadow: none; border-top: 1px solid #e1e9e4; }
+@media(min-width: 1100px) {
+  .panel-redesign .workspace-content > section > .grid { gap: 24px; }
+  .panel-redesign .workspace-content > div > .grid { gap: 24px; }
+}
+@media(max-width: 640px) {
+  .workspace-intro { padding: 8px 0 24px; gap: 14px; align-items: flex-start; }
+  .workspace-intro-icon { width: 48px; height: 48px; border-radius: 14px; }
+  .workspace-description { font-size: 12px; }
+  .invoice-entry summary span { display: none; }
+}
