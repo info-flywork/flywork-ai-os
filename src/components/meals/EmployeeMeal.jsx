@@ -197,9 +197,6 @@ export default function EmployeeMeal({
   const visibleMains = viewingFreeCategory
     ? []
     : selectable.filter((item) => item.slot === "MAIN" && item.categoryName === category && isMealMainItem(item));
-  const freeCategoryItems = viewingFreeCategory
-    ? selectable.filter((item) => itemCategoryName(item) === category || (category === "Tatlılar" && item.slot === "DESSERT"))
-    : [];
   const invalidNames = [mainId, soupId, sideId, ...extraIds]
     .map((id) => menu?.items.find((item) => item.id === id))
     .filter((item) => Boolean(item && item.available === false))
@@ -291,16 +288,11 @@ export default function EmployeeMeal({
 
   function chooseMain(id) {
     const next = selectable.find((item) => item.id === id);
-    if (next && isFreeExtraItem(next) && mealMainSelected) {
+    if (next && isFreeExtraItem(next)) {
       toggleExtra(id);
       return;
     }
     setMainId(id);
-    if (next && isFreeExtraItem(next)) {
-      setSoupId("");
-      setSideId("");
-      return;
-    }
     const nextGroup = mealGroup(next?.choiceKey);
     if (!nextGroup.key) {
       return;
@@ -462,17 +454,16 @@ export default function EmployeeMeal({
                           {visibleMains.length > 0 ? (
                             <SlotGroup slot="MAIN" items={visibleMains} selected={mainId} blocked={blockedIds} onSelect={chooseMain} />
                           ) : null}
-                          {viewingFreeCategory && freeCategoryItems.length > 0 ? (
+                          {viewingFreeCategory ? (
                             <SlotGroup
                               slot="DESSERT"
-                              items={freeCategoryItems}
-                              selected={mealMainSelected ? extraIds : mainId}
+                              items={selectable.filter((item) => isFreeExtraItem(item) && (itemCategoryName(item) === category || (category === "Tatlılar" && item.slot === "DESSERT")))}
+                              selected={extraIds}
                               blocked={blockedIds}
-                              onSelect={mealMainSelected ? chooseExtra : chooseMain}
-                              onClear={mealMainSelected && extraIds.length > 0 ? () => setExtraIds([]) : undefined}
+                              onSelect={chooseExtra}
                               title={category}
-                              hint={mealMainSelected ? "(sınırsız ekstra)" : "(1 tane seç)"}
-                              multi={mealMainSelected}
+                              hint="(isteğe bağlı)"
+                              multi
                             />
                           ) : null}
                           {mealMainSelected && group.mode === "or" && (soups.length > 0 || sides.length > 0) ? (
