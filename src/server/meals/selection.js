@@ -97,6 +97,17 @@ export function resolveMealSelection(items, input) {
   }
 
   const byId = new Map(items.map((item) => [item.id, item]));
+  if (!mainId && extraItemIds.length > 0) {
+    if (soupId || sideId) return { ok: false, message: "Ana yemek olmadan yalnızca yan ürün, pilav veya tatlı seçilebilir." };
+    const extras = extraItemIds.map((id) => byId.get(id));
+    if (extras.some((item) => !item || !isFreeExtraItem(item) || item.available === false)) {
+      return { ok: false, message: "Ekstra seçimi menüdeki mevcut yan ürün, pilav veya tatlılarla eşleşmiyor." };
+    }
+    return {
+      ok: true, absent: false, itemId: null, soupItemId: null, sideItemId: null,
+      dessertItemId: extraItemIds[0], extraItemIds, note,
+    };
+  }
   const main = mainId ? byId.get(mainId) : undefined;
   if (!main || main.slot !== "MAIN") {
     return { ok: false, message: "Ana yemek seçilmelidir." };

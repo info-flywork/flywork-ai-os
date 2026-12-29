@@ -208,7 +208,7 @@ export default function EmployeeMeal({
     : exclusive
       ? Boolean((soupId && !sideId) || (!soupId && sideId))
       : Boolean((soups.length === 0 || soupId) && (sides.length === 0 || sideId));
-  const ready = (absent || (slotted ? Boolean(mainId && companionReady) : Boolean(legacyId))) && invalidNames.length === 0;
+  const ready = (absent || (slotted ? Boolean(mainId ? companionReady : extraIds.length > 0) : Boolean(legacyId))) && invalidNames.length === 0;
   function extraLabel(item) {
     const category = itemCategoryName(item);
     if (category === "Pilavlar") {
